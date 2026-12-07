@@ -1,0 +1,1066 @@
+#!/usr/bin/env python3
+"""Eon OS Graphical System Installer (GTK 4 + Libadwaita)."""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+gi.require_version("Gdk", "4.0")
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
+
+APP_ID = "org.eonos.Installer"
+BACKEND_PATH = "/usr/libexec/eon-install-backend"
+CONFIG_TMP_PATH = "/tmp/eon-install-config.json"
+MIN_DISK_BYTES = 4 * 1024 * 1024 * 1024  # 4 GiB
+
+SYSTEM_LOCALES = [
+    ("en_US.UTF-8", "English"),
+    ("uk_UA.UTF-8", "Українська (Ukrainian)"),
+    ("pl_PL.UTF-8", "Polski (Polish)"),
+    ("cs_CZ.UTF-8", "Čeština (Czech)"),
+    ("de_DE.UTF-8", "Deutsch (German)"),
+    ("fr_FR.UTF-8", "Français (French)"),
+    ("nl_NL.UTF-8", "Nederlands (Dutch)"),
+    ("nb_NO.UTF-8", "Norsk bokmål (Norwegian)"),
+    ("sv_SE.UTF-8", "Svenska (Swedish)"),
+    ("fi_FI.UTF-8", "Suomi (Finnish)"),
+    ("ro_MD.UTF-8", "Română / Moldovenească (Moldova)"),
+    ("hu_HU.UTF-8", "Magyar (Hungarian)"),
+    ("ka_GE.UTF-8", "ქართული (Georgian)"),
+    ("hy_AM.UTF-8", "Հայերեն (Armenian)"),
+    ("kk_KZ.UTF-8", "Қазақша (Kazakh)"),
+]
+
+KEYBOARD_LAYOUTS = [
+    ("us", "English (US)"),
+    ("ua+us", "Ukrainian + English (US)"),
+    ("pl+us", "Polish + English (US)"),
+    ("cz+us", "Czech + English (US)"),
+    ("de+us", "German + English (US)"),
+    ("fr+us", "French + English (US)"),
+    ("nl+us", "Dutch + English (US)"),
+    ("no+us", "Norwegian + English (US)"),
+    ("se+us", "Swedish + English (US)"),
+    ("fi+us", "Finnish + English (US)"),
+    ("md+us", "Moldovan / Romanian + English (US)"),
+    ("hu+us", "Hungarian + English (US)"),
+    ("ge+us", "Georgian + English (US)"),
+    ("am+us", "Armenian + English (US)"),
+    ("kz+us", "Kazakh + English (US)"),
+]
+
+PRIORITY_TIMEZONES = [
+    "Europe/Kyiv",
+    "UTC",
+    "Europe/Warsaw",
+    "Europe/Berlin",
+    "Europe/London",
+    "America/New_York",
+]
+
+STRINGS = {
+    "en": {
+        "window_title": "Install Eon OS",
+        "steps": ["Welcome", "Region", "Disk", "Account", "Confirm", "Install"],
+        "back": "Back",
+        "next": "Continue",
+        "try_live": "Try Live Session",
+        "install_start": "Install Eon OS",
+        "install_now": "Erase & Install Now",
+        "refresh": "Refresh",
+        "welcome_title": "Welcome to Eon OS 1.0",
+        "welcome_sub": "Fast, minimal, and hardened Alpine-based desktop powered by Linux 7.3, GNOME 51, and Limine.",
+        "lang_label": "Installer Language",
+        "region_title": "Region & Keyboard",
+        "region_sub": "Choose your system language, timezone, and desktop keyboard layouts.",
+        "sys_lang_title": "System Language",
+        "tz_title": "Timezone",
+        "kb_title": "Keyboard Layout",
+        "disk_title": "Select Target Disk",
+        "disk_sub": "Choose the drive where Eon OS will be installed. All existing data on the selected drive will be erased.",
+        "disk_group": "Available Storage Drives",
+        "disk_warn": "All partitions on the chosen disk will be permanently deleted and replaced with GPT (1 MiB BIOS boot + EFI System Partition + ext4 root).",
+        "no_disk_title": "No Suitable Disk Found",
+        "no_disk_desc": "Connect an internal or external drive of at least 4 GiB (the live boot drive is hidden for safety) and click Refresh.",
+        "acct_title": "Create Your Account",
+        "acct_sub": "Configure your primary user account and system hostname.",
+        "fullname_label": "Full Name",
+        "username_label": "Username",
+        "hostname_label": "Computer Name (Hostname)",
+        "password_label": "Password",
+        "confirm_pw_label": "Confirm Password",
+        "err_username": "Username must start with a lowercase letter or '_', contain only [a-z0-9_-], and cannot be 'root'.",
+        "err_hostname": "Hostname must start with an alphanumeric character and contain only letters, digits, or '-'.",
+        "err_pw_empty": "Please enter a password.",
+        "err_pw_match": "Passwords do not match.",
+        "acct_ok": "Account details look good.",
+        "review_title": "Ready to Install",
+        "review_sub": "Review your configuration carefully before partitioning the target drive.",
+        "sum_disk": "Target Disk",
+        "sum_layout": "Partition Scheme",
+        "sum_layout_val": "GPT · 1 MiB BIOS + FAT32 ESP (/boot) + ext4 (/) · Limine",
+        "sum_user": "User Account",
+        "sum_host": "Hostname",
+        "sum_lang": "System Language",
+        "sum_tz": "Timezone",
+        "sum_kb": "Keyboard",
+        "confirm_wipe": "I understand that all data on the selected disk will be permanently erased.",
+        "installing_title": "Installing Eon OS...",
+        "installing_sub": "Partitioning disk, copying system image, and configuring Limine bootloader.",
+        "starting_backend": "Requesting administrator privileges and preparing target disk...",
+        "details_log": "Installation Log",
+        "done_title": "Eon OS is Installed!",
+        "done_sub": "You can now restart your computer and remove the installation media, or continue exploring the live environment.",
+        "reboot_now": "Reboot Now",
+        "continue_live": "Continue Live",
+        "fail_title": "Installation Failed",
+        "fail_sub": "An error occurred during installation. Check the installation log below for details.",
+    },
+    "uk": {
+        "window_title": "Встановлення Eon OS",
+        "steps": ["Вітання", "Регіон", "Диск", "Профіль", "Підсумок", "Інсталяція"],
+        "back": "Назад",
+        "next": "Далі",
+        "try_live": "Спробувати Live",
+        "install_start": "Встановити Eon OS",
+        "install_now": "Очистити й встановити",
+        "refresh": "Оновити",
+        "welcome_title": "Вітаємо в Eon OS 1.0",
+        "welcome_sub": "Швидка, мінімалістична й захищена система на базі Alpine Linux, ядра 7.3, GNOME 51 та завантажувача Limine.",
+        "lang_label": "Мова інсталятора",
+        "region_title": "Мова, часовий пояс і клавіатура",
+        "region_sub": "Оберіть мову встановленої системи, часовий пояс та розкладки клавіатури.",
+        "sys_lang_title": "Мова системи",
+        "tz_title": "Часовий пояс",
+        "kb_title": "Розкладка клавіатури",
+        "disk_title": "Вибір цільового диска",
+        "disk_sub": "Оберіть накопичувач для встановлення Eon OS. Усі поточні дані на ньому буде знищено.",
+        "disk_group": "Доступні накопичувачі",
+        "disk_warn": "Усі розділи на вибраному диску буде назавжди видалено та замінено на GPT (1 MiB BIOS + EFI /boot + корінь ext4).",
+        "no_disk_title": "Підхожих дисків не знайдено",
+        "no_disk_desc": "Підключіть накопичувач обсягом від 4 GiB (носій із Live-системою приховано для безпеки) та натисніть «Оновити».",
+        "acct_title": "Обліковий запис",
+        "acct_sub": "Налаштуйте основного користувача та мережеве ім'я комп'ютера.",
+        "fullname_label": "Повне ім'я",
+        "username_label": "Ім'я користувача",
+        "hostname_label": "Ім'я комп'ютера (Hostname)",
+        "password_label": "Пароль",
+        "confirm_pw_label": "Підтвердження пароля",
+        "err_username": "Логін має починатися з малої літери або '_', містити [a-z0-9_-] і не бути 'root'.",
+        "err_hostname": "Ім'я комп'ютера має починатися з літери/цифри й містити лише літери, цифри або '-'.",
+        "err_pw_empty": "Введіть пароль.",
+        "err_pw_match": "Паролі не збігаються.",
+        "acct_ok": "Параметри облікового запису коректні.",
+        "review_title": "Готово до встановлення",
+        "review_sub": "Уважно перевірте налаштування перед розміткою диска.",
+        "sum_disk": "Цільовий диск",
+        "sum_layout": "Схема розділів",
+        "sum_layout_val": "GPT · 1 MiB BIOS + FAT32 ESP (/boot) + ext4 (/) · Limine",
+        "sum_user": "Користувач",
+        "sum_host": "Ім'я комп'ютера",
+        "sum_lang": "Мова системи",
+        "sum_tz": "Часовий пояс",
+        "sum_kb": "Клавіатура",
+        "confirm_wipe": "Я розумію, що всі дані на вибраному диску буде безповоротно видалено.",
+        "installing_title": "Встановлення Eon OS...",
+        "installing_sub": "Розмітка диска, копіювання системи та налаштування завантажувача Limine.",
+        "starting_backend": "Запит прав адміністратора та підготовка диска...",
+        "details_log": "Журнал встановлення",
+        "done_title": "Eon OS встановлено!",
+        "done_sub": "Тепер можна перезавантажити комп'ютер і вийняти інсталяційний носій або продовжити роботу в Live-сесії.",
+        "reboot_now": "Перезавантажити",
+        "continue_live": "Залишитись у Live",
+        "fail_title": "Помилка встановлення",
+        "fail_sub": "Під час інсталяції сталася помилка. Перегляньте журнал нижче для деталей.",
+    },
+}
+
+
+def find_asset(*candidates: str) -> str | None:
+    here = Path(__file__).resolve().parent
+    for cand in candidates:
+        p = Path(cand) if os.path.isabs(cand) else (here / cand)
+        if p.is_file():
+            return str(p)
+    return None
+
+
+def list_timezones() -> list[str]:
+    zi_root = Path("/usr/share/zoneinfo")
+    zones: list[str] = []
+    skip_dirs = {"posix", "right", "Etc"}
+    if zi_root.is_dir():
+        for root, dirs, files in os.walk(zi_root):
+            dirs[:] = sorted(d for d in dirs if d not in skip_dirs)
+            rel = Path(root).relative_to(zi_root)
+            for fname in sorted(files):
+                if fname.endswith((".tab", ".list")) or fname in ("leapseconds", "tzdata.zi", "zonenow.tab"):
+                    continue
+                tz = str(rel / fname) if str(rel) != "." else fname
+                if "/" in tz or tz == "UTC":
+                    zones.append(tz)
+    ordered = [tz for tz in PRIORITY_TIMEZONES if tz in zones]
+    rest = sorted(set(zones) - set(ordered))
+    return ordered + rest if (ordered or rest) else list(PRIORITY_TIMEZONES)
+
+
+def format_size(size_bytes: int) -> str:
+    gib = size_bytes / (1024 ** 3)
+    if gib >= 1000:
+        return f"{size_bytes / (1024 ** 4):.2f} TiB ({size_bytes / (1000 ** 4):.2f} TB)"
+    return f"{gib:.1f} GiB ({size_bytes / (1000 ** 3):.0f} GB)"
+
+
+def detect_live_boot_disk() -> str | None:
+    try:
+        dev = subprocess.check_output(["blkid", "-L", "EON_OS"], text=True, stderr=subprocess.DEVNULL).strip()
+        if not dev:
+            return None
+        pkname = subprocess.check_output(
+            ["lsblk", "-no", "PKNAME", dev], text=True, stderr=subprocess.DEVNULL
+        ).strip()
+        if pkname:
+            return f"/dev/{pkname}"
+        return dev
+    except Exception:
+        return None
+
+
+def discover_disks() -> list[dict]:
+    live_disk = detect_live_boot_disk()
+    try:
+        raw = subprocess.check_output(
+            ["lsblk", "-J", "-b", "-d", "-o", "NAME,SIZE,MODEL,TRAN,RM,TYPE"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+        data = json.loads(raw)
+    except Exception:
+        return []
+
+    disks = []
+    for dev in data.get("blockdevices", []):
+        if dev.get("type") != "disk":
+            continue
+        name = dev.get("name", "")
+        if not name or name.startswith(("loop", "ram", "zram", "sr", "fd")):
+            continue
+        path = f"/dev/{name}"
+        if live_disk and path == live_disk:
+            continue
+        try:
+            size_bytes = int(dev.get("size") or 0)
+        except (TypeError, ValueError):
+            size_bytes = 0
+        if size_bytes < MIN_DISK_BYTES:
+            continue
+        model = (dev.get("model") or "").strip() or "Virtual / Generic Drive"
+        tran = (dev.get("tran") or "").upper() or ("USB" if dev.get("rm") else "BLOCK")
+        disks.append(
+            {
+                "path": path,
+                "name": name,
+                "size_bytes": size_bytes,
+                "size_str": format_size(size_bytes),
+                "model": model,
+                "tran": tran,
+            }
+        )
+    return disks
+
+
+class EonInstallerWindow(Adw.ApplicationWindow):
+    def __init__(self, app: Adw.Application):
+        super().__init__(application=app)
+        self.lang = "en"
+        self.current_step = 0
+        self.disks: list[dict] = []
+        self.selected_disk: dict | None = None
+        self.disk_buttons: list[Gtk.CheckButton] = []
+        self.installing = False
+        self.timezones = list_timezones()
+
+        self.set_default_size(840, 620)
+        self.set_size_request(760, 560)
+        self.add_css_class("eon-window")
+
+        self._build_ui()
+        self._apply_translations()
+        self._go_to_step(0)
+
+    def t(self, key: str) -> str:
+        return STRINGS[self.lang][key]
+
+    def _build_ui(self):
+        root_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.set_content(root_box)
+
+        # HeaderBar with step pills
+        self.header = Adw.HeaderBar()
+        self.header.add_css_class("eon-header")
+        self.step_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.step_box.set_halign(Gtk.Align.CENTER)
+        self.step_pills: list[Gtk.Label] = []
+        for idx in range(6):
+            pill = Gtk.Label()
+            pill.add_css_class("step-pill")
+            self.step_pills.append(pill)
+            self.step_box.append(pill)
+        self.header.set_title_widget(self.step_box)
+        root_box.append(self.header)
+
+        # Stack of wizard pages
+        self.stack = Gtk.Stack()
+        self.stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
+        self.stack.set_transition_duration(240)
+        self.stack.set_vexpand(True)
+        root_box.append(self.stack)
+
+        self._build_page_welcome()
+        self._build_page_region()
+        self._build_page_disk()
+        self._build_page_account()
+        self._build_page_confirm()
+        self._build_page_install()
+        self._build_page_done()
+
+        # Footer navigation bar (hidden on welcome/installing/done)
+        self.footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        self.footer.set_margin_start(28)
+        self.footer.set_margin_end(28)
+        self.footer.set_margin_top(10)
+        self.footer.set_margin_bottom(20)
+
+        self.back_btn = Gtk.Button()
+        self.back_btn.add_css_class("eon-secondary-btn")
+        self.back_btn.connect("clicked", self._on_back)
+        self.footer.append(self.back_btn)
+
+        spacer = Gtk.Box()
+        spacer.set_hexpand(True)
+        self.footer.append(spacer)
+
+        self.next_btn = Gtk.Button()
+        self.next_btn.add_css_class("eon-primary-btn")
+        self.next_btn.connect("clicked", self._on_next)
+        self.footer.append(self.next_btn)
+
+        root_box.append(self.footer)
+
+    def _wrap_page(self, inner: Gtk.Widget) -> Gtk.Widget:
+        clamp = Adw.Clamp()
+        clamp.set_maximum_size(680)
+        clamp.set_margin_start(28)
+        clamp.set_margin_end(28)
+        clamp.set_margin_top(16)
+        clamp.set_margin_bottom(12)
+        clamp.set_child(inner)
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_child(clamp)
+        return scroll
+
+    def _build_page_welcome(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        box.set_valign(Gtk.Align.CENTER)
+        box.set_halign(Gtk.Align.CENTER)
+
+        logo_path = find_asset("/usr/share/pixmaps/eon-os-logo.png", "../eon-os-logo.png")
+        if logo_path:
+            pic = Gtk.Picture.new_for_filename(logo_path)
+            pic.set_content_fit(Gtk.ContentFit.CONTAIN)
+            pic.set_can_shrink(True)
+            pic.set_size_request(280, 58)
+            pic.set_halign(Gtk.Align.CENTER)
+            box.append(pic)
+
+        self.welcome_title_lbl = Gtk.Label()
+        self.welcome_title_lbl.add_css_class("eon-hero-title")
+        self.welcome_title_lbl.set_halign(Gtk.Align.CENTER)
+        box.append(self.welcome_title_lbl)
+
+        self.welcome_sub_lbl = Gtk.Label()
+        self.welcome_sub_lbl.add_css_class("eon-subtitle")
+        self.welcome_sub_lbl.set_wrap(True)
+        self.welcome_sub_lbl.set_justify(Gtk.Justification.CENTER)
+        self.welcome_sub_lbl.set_max_width_chars(56)
+        box.append(self.welcome_sub_lbl)
+
+        badges = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        badges.set_halign(Gtk.Align.CENTER)
+        for text in ("Alpine 3.25", "Linux 7.3", "GNOME 51", "Limine + ZRAM"):
+            b = Gtk.Label(label=text)
+            b.add_css_class("eon-badge")
+            badges.append(b)
+        box.append(badges)
+
+        # Language selector card
+        lang_card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        lang_card.add_css_class("eon-card")
+        lang_card.set_halign(Gtk.Align.CENTER)
+        self.lang_title_lbl = Gtk.Label()
+        self.lang_title_lbl.set_margin_end(8)
+        lang_card.append(self.lang_title_lbl)
+
+        self.btn_lang_en = Gtk.ToggleButton(label="English")
+        self.btn_lang_en.add_css_class("eon-lang-btn")
+        self.btn_lang_en.set_active(True)
+
+        self.btn_lang_uk = Gtk.ToggleButton(label="Українська")
+        self.btn_lang_uk.add_css_class("eon-lang-btn")
+        self.btn_lang_uk.set_group(self.btn_lang_en)
+
+        self.btn_lang_en.connect("toggled", self._on_lang_toggled, "en")
+        self.btn_lang_uk.connect("toggled", self._on_lang_toggled, "uk")
+        lang_card.append(self.btn_lang_en)
+        lang_card.append(self.btn_lang_uk)
+        box.append(lang_card)
+
+        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        actions.set_halign(Gtk.Align.CENTER)
+        actions.set_margin_top(6)
+
+        self.try_live_btn = Gtk.Button()
+        self.try_live_btn.add_css_class("eon-secondary-btn")
+        self.try_live_btn.connect("clicked", lambda *_: self.close())
+        actions.append(self.try_live_btn)
+
+        self.start_install_btn = Gtk.Button()
+        self.start_install_btn.add_css_class("eon-primary-btn")
+        self.start_install_btn.connect("clicked", lambda *_: self._go_to_step(1))
+        actions.append(self.start_install_btn)
+
+        box.append(actions)
+        self.stack.add_named(self._wrap_page(box), "step0")
+
+    def _build_page_region(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+
+        self.region_title_lbl = Gtk.Label(xalign=0)
+        self.region_title_lbl.add_css_class("eon-section-title")
+        box.append(self.region_title_lbl)
+
+        self.region_sub_lbl = Gtk.Label(xalign=0)
+        self.region_sub_lbl.add_css_class("eon-subtitle")
+        self.region_sub_lbl.set_wrap(True)
+        box.append(self.region_sub_lbl)
+
+        group = Adw.PreferencesGroup()
+        locale_model = Gtk.StringList.new([label for _, label in SYSTEM_LOCALES])
+        self.locale_row = Adw.ComboRow()
+        self.locale_row.set_model(locale_model)
+        self.locale_row.set_selected(0)
+        group.add(self.locale_row)
+
+        tz_model = Gtk.StringList.new(self.timezones)
+        self.tz_row = Adw.ComboRow()
+        self.tz_row.set_model(tz_model)
+        self.tz_row.set_enable_search(True)
+        self.tz_row.set_expression(Gtk.PropertyExpression.new(Gtk.StringObject, None, "string"))
+        if "Europe/Kyiv" in self.timezones:
+            self.tz_row.set_selected(self.timezones.index("Europe/Kyiv"))
+        group.add(self.tz_row)
+
+        kb_model = Gtk.StringList.new([label for _, label in KEYBOARD_LAYOUTS])
+        self.kb_row = Adw.ComboRow()
+        self.kb_row.set_model(kb_model)
+        self.kb_row.set_selected(0)
+        group.add(self.kb_row)
+
+        box.append(group)
+        self.stack.add_named(self._wrap_page(box), "step1")
+
+    def _build_page_disk(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+
+        top_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        titles.set_hexpand(True)
+        self.disk_title_lbl = Gtk.Label(xalign=0)
+        self.disk_title_lbl.add_css_class("eon-section-title")
+        titles.append(self.disk_title_lbl)
+        self.disk_sub_lbl = Gtk.Label(xalign=0)
+        self.disk_sub_lbl.add_css_class("eon-subtitle")
+        self.disk_sub_lbl.set_wrap(True)
+        titles.append(self.disk_sub_lbl)
+        top_row.append(titles)
+
+        self.refresh_disk_btn = Gtk.Button()
+        self.refresh_disk_btn.add_css_class("eon-secondary-btn")
+        self.refresh_disk_btn.set_valign(Gtk.Align.CENTER)
+        self.refresh_disk_btn.connect("clicked", lambda *_: self._refresh_disks())
+        top_row.append(self.refresh_disk_btn)
+        box.append(top_row)
+
+        self.disk_list_box = Gtk.ListBox()
+        self.disk_list_box.add_css_class("boxed-list")
+        self.disk_list_box.set_selection_mode(Gtk.SelectionMode.NONE)
+        box.append(self.disk_list_box)
+
+        self.no_disk_status = Adw.StatusPage()
+        self.no_disk_status.set_icon_name("drive-harddisk-symbolic")
+        self.no_disk_status.set_visible(False)
+        box.append(self.no_disk_status)
+
+        warn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        warn_box.add_css_class("eon-warning-card")
+        warn_icon = Gtk.Image.new_from_icon_name("dialog-warning-symbolic")
+        warn_box.append(warn_icon)
+        self.disk_warn_lbl = Gtk.Label(xalign=0)
+        self.disk_warn_lbl.set_wrap(True)
+        warn_box.append(self.disk_warn_lbl)
+        box.append(warn_box)
+
+        self.stack.add_named(self._wrap_page(box), "step2")
+
+    def _build_page_account(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+
+        self.acct_title_lbl = Gtk.Label(xalign=0)
+        self.acct_title_lbl.add_css_class("eon-section-title")
+        box.append(self.acct_title_lbl)
+
+        self.acct_sub_lbl = Gtk.Label(xalign=0)
+        self.acct_sub_lbl.add_css_class("eon-subtitle")
+        self.acct_sub_lbl.set_wrap(True)
+        box.append(self.acct_sub_lbl)
+
+        group = Adw.PreferencesGroup()
+
+        self.fullname_entry = Adw.EntryRow()
+        self.fullname_entry.set_text("Eon User")
+        group.add(self.fullname_entry)
+
+        self.username_entry = Adw.EntryRow()
+        self.username_entry.set_text("eon")
+        group.add(self.username_entry)
+
+        self.hostname_entry = Adw.EntryRow()
+        self.hostname_entry.set_text("eon-os")
+        group.add(self.hostname_entry)
+
+        self.pw_entry = Adw.PasswordEntryRow()
+        group.add(self.pw_entry)
+
+        self.pw_confirm_entry = Adw.PasswordEntryRow()
+        group.add(self.pw_confirm_entry)
+
+        for entry in (
+            self.fullname_entry,
+            self.username_entry,
+            self.hostname_entry,
+            self.pw_entry,
+            self.pw_confirm_entry,
+        ):
+            entry.connect("changed", lambda *_: self._validate_account())
+
+        box.append(group)
+
+        self.acct_status_lbl = Gtk.Label(xalign=0)
+        self.acct_status_lbl.set_wrap(True)
+        box.append(self.acct_status_lbl)
+
+        self.stack.add_named(self._wrap_page(box), "step3")
+
+    def _build_page_confirm(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+
+        self.review_title_lbl = Gtk.Label(xalign=0)
+        self.review_title_lbl.add_css_class("eon-section-title")
+        box.append(self.review_title_lbl)
+
+        self.review_sub_lbl = Gtk.Label(xalign=0)
+        self.review_sub_lbl.add_css_class("eon-subtitle")
+        self.review_sub_lbl.set_wrap(True)
+        box.append(self.review_sub_lbl)
+
+        summary_group = Adw.PreferencesGroup()
+        self.sum_rows: dict[str, Adw.ActionRow] = {}
+        for key in ("disk", "layout", "user", "host", "lang", "tz", "kb"):
+            row = Adw.ActionRow()
+            row.set_activatable(False)
+            self.sum_rows[key] = row
+            summary_group.add(row)
+        box.append(summary_group)
+
+        confirm_group = Adw.PreferencesGroup()
+        self.wipe_switch = Adw.SwitchRow()
+        self.wipe_switch.set_active(False)
+        self.wipe_switch.connect("notify::active", lambda *_: self._update_nav_buttons())
+        confirm_group.add(self.wipe_switch)
+        box.append(confirm_group)
+
+        self.stack.add_named(self._wrap_page(box), "step4")
+
+    def _build_page_install(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        box.set_valign(Gtk.Align.CENTER)
+
+        self.install_title_lbl = Gtk.Label(xalign=0)
+        self.install_title_lbl.add_css_class("eon-section-title")
+        box.append(self.install_title_lbl)
+
+        self.install_sub_lbl = Gtk.Label(xalign=0)
+        self.install_sub_lbl.add_css_class("eon-subtitle")
+        self.install_sub_lbl.set_wrap(True)
+        box.append(self.install_sub_lbl)
+
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        card.add_css_class("eon-card")
+
+        self.progress_bar = Gtk.ProgressBar()
+        self.progress_bar.add_css_class("eon-progress")
+        self.progress_bar.set_fraction(0.02)
+        card.append(self.progress_bar)
+
+        self.progress_status_lbl = Gtk.Label(xalign=0)
+        self.progress_status_lbl.set_wrap(True)
+        card.append(self.progress_status_lbl)
+        box.append(card)
+
+        self.fail_banner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self.fail_banner.add_css_class("eon-error-card")
+        self.fail_banner.set_visible(False)
+        self.fail_banner.append(Gtk.Image.new_from_icon_name("dialog-error-symbolic"))
+        self.fail_lbl = Gtk.Label(xalign=0)
+        self.fail_lbl.set_wrap(True)
+        self.fail_banner.append(self.fail_lbl)
+        box.append(self.fail_banner)
+
+        self.log_expander = Gtk.Expander()
+        self.log_buffer = Gtk.TextBuffer()
+        self.log_view = Gtk.TextView(buffer=self.log_buffer)
+        self.log_view.set_editable(False)
+        self.log_view.set_cursor_visible(False)
+        self.log_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        self.log_view.add_css_class("eon-log-view")
+        self.log_view.set_margin_start(10)
+        self.log_view.set_margin_end(10)
+        self.log_view.set_margin_top(8)
+        self.log_view.set_margin_bottom(8)
+
+        log_scroll = Gtk.ScrolledWindow()
+        log_scroll.add_css_class("eon-log-scroll")
+        log_scroll.set_min_content_height(210)
+        log_scroll.set_child(self.log_view)
+        self.log_expander.set_child(log_scroll)
+        box.append(self.log_expander)
+
+        self.stack.add_named(self._wrap_page(box), "step5")
+
+    def _build_page_done(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        box.set_valign(Gtk.Align.CENTER)
+        box.set_halign(Gtk.Align.CENTER)
+
+        self.done_status = Adw.StatusPage()
+        self.done_status.set_icon_name("emblem-ok-symbolic")
+        box.append(self.done_status)
+
+        btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        btn_box.set_halign(Gtk.Align.CENTER)
+
+        self.continue_live_btn = Gtk.Button()
+        self.continue_live_btn.add_css_class("eon-secondary-btn")
+        self.continue_live_btn.connect("clicked", lambda *_: self.close())
+        btn_box.append(self.continue_live_btn)
+
+        self.reboot_btn = Gtk.Button()
+        self.reboot_btn.add_css_class("eon-primary-btn")
+        self.reboot_btn.connect("clicked", self._on_reboot)
+        btn_box.append(self.reboot_btn)
+
+        box.append(btn_box)
+        self.stack.add_named(self._wrap_page(box), "done")
+
+    def _on_lang_toggled(self, btn: Gtk.ToggleButton, lang_code: str):
+        if btn.get_active():
+            self.lang = lang_code
+            self._apply_translations()
+            if lang_code == "uk":
+                self.locale_row.set_selected(1)
+                self.kb_row.set_selected(1)
+            else:
+                self.locale_row.set_selected(0)
+                self.kb_row.set_selected(0)
+
+    def _apply_translations(self):
+        self.set_title(self.t("window_title"))
+        for idx, name in enumerate(self.t("steps")):
+            self.step_pills[idx].set_text(f"{idx + 1}. {name}")
+
+        self.back_btn.set_label(self.t("back"))
+        self.try_live_btn.set_label(self.t("try_live"))
+        self.start_install_btn.set_label(self.t("install_start"))
+        self.welcome_title_lbl.set_text(self.t("welcome_title"))
+        self.welcome_sub_lbl.set_text(self.t("welcome_sub"))
+        self.lang_title_lbl.set_text(self.t("lang_label"))
+
+        self.region_title_lbl.set_text(self.t("region_title"))
+        self.region_sub_lbl.set_text(self.t("region_sub"))
+        self.locale_row.set_title(self.t("sys_lang_title"))
+        self.tz_row.set_title(self.t("tz_title"))
+        self.kb_row.set_title(self.t("kb_title"))
+
+        self.disk_title_lbl.set_text(self.t("disk_title"))
+        self.disk_sub_lbl.set_text(self.t("disk_sub"))
+        self.refresh_disk_btn.set_label(self.t("refresh"))
+        self.disk_warn_lbl.set_text(self.t("disk_warn"))
+        self.no_disk_status.set_title(self.t("no_disk_title"))
+        self.no_disk_status.set_description(self.t("no_disk_desc"))
+
+        self.acct_title_lbl.set_text(self.t("acct_title"))
+        self.acct_sub_lbl.set_text(self.t("acct_sub"))
+        self.fullname_entry.set_title(self.t("fullname_label"))
+        self.username_entry.set_title(self.t("username_label"))
+        self.hostname_entry.set_title(self.t("hostname_label"))
+        self.pw_entry.set_title(self.t("password_label"))
+        self.pw_confirm_entry.set_title(self.t("confirm_pw_label"))
+
+        self.review_title_lbl.set_text(self.t("review_title"))
+        self.review_sub_lbl.set_text(self.t("review_sub"))
+        self.sum_rows["disk"].set_title(self.t("sum_disk"))
+        self.sum_rows["layout"].set_title(self.t("sum_layout"))
+        self.sum_rows["layout"].set_subtitle(self.t("sum_layout_val"))
+        self.sum_rows["user"].set_title(self.t("sum_user"))
+        self.sum_rows["host"].set_title(self.t("sum_host"))
+        self.sum_rows["lang"].set_title(self.t("sum_lang"))
+        self.sum_rows["tz"].set_title(self.t("sum_tz"))
+        self.sum_rows["kb"].set_title(self.t("sum_kb"))
+        self.wipe_switch.set_title(self.t("confirm_wipe"))
+
+        self.install_title_lbl.set_text(self.t("installing_title"))
+        self.install_sub_lbl.set_text(self.t("installing_sub"))
+        self.log_expander.set_label(self.t("details_log"))
+        self.fail_lbl.set_text(self.t("fail_sub"))
+
+        self.done_status.set_title(self.t("done_title"))
+        self.done_status.set_description(self.t("done_sub"))
+        self.reboot_btn.set_label(self.t("reboot_now"))
+        self.continue_live_btn.set_label(self.t("continue_live"))
+
+        self._validate_account()
+        self._update_nav_buttons()
+
+    def _refresh_disks(self):
+        while child := self.disk_list_box.get_first_child():
+            self.disk_list_box.remove(child)
+        self.disk_buttons.clear()
+
+        self.disks = discover_disks()
+        prev_path = self.selected_disk["path"] if self.selected_disk else None
+        self.selected_disk = None
+
+        if not self.disks:
+            self.disk_list_box.set_visible(False)
+            self.no_disk_status.set_visible(True)
+            self._update_nav_buttons()
+            return
+
+        self.disk_list_box.set_visible(True)
+        self.no_disk_status.set_visible(False)
+
+        first_btn: Gtk.CheckButton | None = None
+        for idx, d in enumerate(self.disks):
+            row = Adw.ActionRow()
+            row.set_title(f"{d['path']} — {d['model']}")
+            row.set_subtitle(f"{d['size_str']}  ·  {d['tran']}")
+
+            radio = Gtk.CheckButton()
+            if first_btn is None:
+                first_btn = radio
+            else:
+                radio.set_group(first_btn)
+
+            if prev_path == d["path"] or (prev_path is None and idx == 0):
+                radio.set_active(True)
+                self.selected_disk = d
+
+            radio.connect("toggled", self._on_disk_toggled, d)
+            row.add_prefix(radio)
+            row.set_activatable_widget(radio)
+            self.disk_list_box.append(row)
+            self.disk_buttons.append(radio)
+
+        if self.selected_disk is None and self.disks and first_btn is not None:
+            first_btn.set_active(True)
+            self.selected_disk = self.disks[0]
+
+        self._update_nav_buttons()
+
+    def _on_disk_toggled(self, btn: Gtk.CheckButton, disk: dict):
+        if btn.get_active():
+            self.selected_disk = disk
+            self._update_nav_buttons()
+
+    def _validate_account(self) -> bool:
+        username = self.username_entry.get_text().strip()
+        hostname = self.hostname_entry.get_text().strip()
+        pw = self.pw_entry.get_text()
+        pw2 = self.pw_confirm_entry.get_text()
+
+        self.acct_status_lbl.remove_css_class("eon-validation-err")
+        self.acct_status_lbl.remove_css_class("eon-validation-ok")
+
+        err = None
+        if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", username) or username == "root":
+            err = self.t("err_username")
+        elif not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]{0,62}", hostname):
+            err = self.t("err_hostname")
+        elif len(pw) == 0:
+            err = self.t("err_pw_empty")
+        elif pw != pw2:
+            err = self.t("err_pw_match")
+
+        if err:
+            self.acct_status_lbl.set_text(err)
+            self.acct_status_lbl.add_css_class("eon-validation-err")
+            valid = False
+        else:
+            self.acct_status_lbl.set_text(self.t("acct_ok"))
+            self.acct_status_lbl.add_css_class("eon-validation-ok")
+            valid = True
+
+        if self.current_step == 3:
+            self.next_btn.set_sensitive(valid)
+        return valid
+
+    def _populate_summary(self):
+        tz_item = self.tz_row.get_selected_item()
+        tz = tz_item.get_string() if tz_item else "UTC"
+        kb_idx = self.kb_row.get_selected()
+        kb_label = KEYBOARD_LAYOUTS[kb_idx][1] if 0 <= kb_idx < len(KEYBOARD_LAYOUTS) else KEYBOARD_LAYOUTS[0][1]
+        disk_desc = (
+            f"{self.selected_disk['path']} ({self.selected_disk['model']}, {self.selected_disk['size_str']})"
+            if self.selected_disk
+            else "-"
+        )
+        fullname = self.fullname_entry.get_text().strip() or self.username_entry.get_text().strip()
+
+        loc_idx = self.locale_row.get_selected()
+        loc_label = SYSTEM_LOCALES[loc_idx][1] if 0 <= loc_idx < len(SYSTEM_LOCALES) else SYSTEM_LOCALES[0][1]
+
+        self.sum_rows["disk"].set_subtitle(disk_desc)
+        self.sum_rows["user"].set_subtitle(f"{fullname} ({self.username_entry.get_text().strip()})")
+        self.sum_rows["host"].set_subtitle(self.hostname_entry.get_text().strip())
+        self.sum_rows["lang"].set_subtitle(loc_label)
+        self.sum_rows["tz"].set_subtitle(tz)
+        self.sum_rows["kb"].set_subtitle(kb_label)
+
+    def _update_nav_buttons(self):
+        step = self.current_step
+        for idx, pill in enumerate(self.step_pills):
+            pill.remove_css_class("active")
+            pill.remove_css_class("done")
+            if idx == step:
+                pill.add_css_class("active")
+            elif idx < step:
+                pill.add_css_class("done")
+
+        self.next_btn.remove_css_class("eon-primary-btn")
+        self.next_btn.remove_css_class("eon-danger-btn")
+
+        if step == 0:
+            self.footer.set_visible(False)
+        elif step in (1, 2, 3, 4):
+            self.footer.set_visible(True)
+            self.back_btn.set_visible(True)
+            self.back_btn.set_sensitive(True)
+            if step == 4:
+                self.next_btn.set_label(self.t("install_now"))
+                self.next_btn.add_css_class("eon-danger-btn")
+                self.next_btn.set_sensitive(self.wipe_switch.get_active() and self.selected_disk is not None)
+            else:
+                self.next_btn.set_label(self.t("next"))
+                self.next_btn.add_css_class("eon-primary-btn")
+                if step == 2:
+                    self.next_btn.set_sensitive(self.selected_disk is not None)
+                elif step == 3:
+                    self.next_btn.set_sensitive(self._validate_account())
+                else:
+                    self.next_btn.set_sensitive(True)
+        elif step == 5:
+            # Show Back only if installation failed
+            self.footer.set_visible(self.fail_banner.get_visible())
+            self.back_btn.set_visible(self.fail_banner.get_visible())
+            self.back_btn.set_sensitive(True)
+            self.next_btn.set_visible(False)
+        else:
+            self.footer.set_visible(False)
+
+    def _go_to_step(self, step: int):
+        self.current_step = step
+        self.next_btn.set_visible(True)
+        if step == 2:
+            self._refresh_disks()
+        elif step == 4:
+            self.wipe_switch.set_active(False)
+            self._populate_summary()
+
+        if step <= 5:
+            self.stack.set_visible_child_name(f"step{step}")
+        else:
+            self.stack.set_visible_child_name("done")
+
+        self._update_nav_buttons()
+
+    def _on_back(self, *_args):
+        if self.installing:
+            return
+        if self.current_step == 5:
+            self.fail_banner.set_visible(False)
+            self._go_to_step(4)
+        elif self.current_step > 0:
+            self._go_to_step(self.current_step - 1)
+
+    def _on_next(self, *_args):
+        if self.current_step < 4:
+            self._go_to_step(self.current_step + 1)
+        elif self.current_step == 4:
+            self._start_installation()
+
+    def _append_log(self, line: str):
+        end_iter = self.log_buffer.get_end_iter()
+        self.log_buffer.insert(end_iter, line + "\n")
+        mark = self.log_buffer.create_mark(None, self.log_buffer.get_end_iter(), False)
+        self.log_view.scroll_to_mark(mark, 0.0, False, 0.0, 0.0)
+
+    def _start_installation(self):
+        if not self.selected_disk or self.installing:
+            return
+
+        self.installing = True
+        self.fail_banner.set_visible(False)
+        self.log_expander.set_expanded(False)
+        self.log_buffer.set_text("")
+        self.progress_bar.set_fraction(0.02)
+        self.progress_status_lbl.set_text(self.t("starting_backend"))
+        self._go_to_step(5)
+
+        tz_item = self.tz_row.get_selected_item()
+        tz = tz_item.get_string() if tz_item else "UTC"
+        loc_idx = self.locale_row.get_selected()
+        loc_code = SYSTEM_LOCALES[loc_idx][0] if 0 <= loc_idx < len(SYSTEM_LOCALES) else "en_US.UTF-8"
+        kb_idx = self.kb_row.get_selected()
+        kb_code = KEYBOARD_LAYOUTS[kb_idx][0] if 0 <= kb_idx < len(KEYBOARD_LAYOUTS) else "us"
+
+        cfg = {
+            "disk": self.selected_disk["path"],
+            "fullname": self.fullname_entry.get_text().strip() or self.username_entry.get_text().strip(),
+            "username": self.username_entry.get_text().strip(),
+            "password": self.pw_entry.get_text(),
+            "hostname": self.hostname_entry.get_text().strip(),
+            "locale": loc_code,
+            "timezone": tz,
+            "keyboard": kb_code,
+            "language": self.lang,
+        }
+
+        fd = os.open(CONFIG_TMP_PATH, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(cfg, f)
+
+        thread = threading.Thread(target=self._run_backend_thread, daemon=True)
+        thread.start()
+
+    def _run_backend_thread(self):
+        rc = 1
+        try:
+            cmd = ["pkexec", BACKEND_PATH, CONFIG_TMP_PATH]
+            if os.geteuid() == 0:
+                cmd = [BACKEND_PATH, CONFIG_TMP_PATH]
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+            )
+            assert proc.stdout is not None
+            for raw_line in proc.stdout:
+                line = raw_line.rstrip("\n")
+                if line.startswith("PROGRESS:"):
+                    parts = line.split(":", 2)
+                    if len(parts) == 3:
+                        try:
+                            pct = max(0, min(100, int(parts[1])))
+                            msg = parts[2].strip()
+                            GLib.idle_add(self._on_progress_update, pct, msg)
+                        except ValueError:
+                            pass
+                GLib.idle_add(self._append_log, line)
+            rc = proc.wait()
+        except Exception as exc:
+            GLib.idle_add(self._append_log, f"[installer] Exception: {exc}")
+            rc = 1
+        finally:
+            try:
+                if os.path.exists(CONFIG_TMP_PATH):
+                    os.remove(CONFIG_TMP_PATH)
+            except OSError:
+                pass
+            GLib.idle_add(self._on_install_finished, rc)
+
+    def _on_progress_update(self, pct: int, msg: str):
+        self.progress_bar.set_fraction(pct / 100.0)
+        self.progress_status_lbl.set_text(f"{pct}% — {msg}")
+        return False
+
+    def _on_install_finished(self, rc: int):
+        self.installing = False
+        if rc == 0:
+            self.progress_bar.set_fraction(1.0)
+            self._go_to_step(6)
+        else:
+            self.install_title_lbl.set_text(self.t("fail_title"))
+            self.fail_banner.set_visible(True)
+            self.log_expander.set_expanded(True)
+            self._update_nav_buttons()
+        return False
+
+    def _on_reboot(self, *_args):
+        for cmd in (["loginctl", "reboot"], ["pkexec", "reboot"]):
+            try:
+                subprocess.Popen(cmd)
+                return
+            except OSError:
+                continue
+
+
+class EonInstallerApp(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.FLAGS_NONE)
+
+    def do_activate(self):
+        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
+        css_path = find_asset("/usr/share/eon-installer/style.css", "style.css")
+        if css_path:
+            provider = Gtk.CssProvider()
+            provider.load_from_path(css_path)
+            display = Gdk.Display.get_default()
+            if display is not None:
+                Gtk.StyleContext.add_provider_for_display(
+                    display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+                )
+
+        win = self.get_active_window()
+        if win is None:
+            win = EonInstallerWindow(self)
+        win.present()
+
+
+def main() -> int:
+    app = EonInstallerApp()
+    return app.run(sys.argv)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -129,7 +129,8 @@ mkdir -p /mnt/rw/upper /mnt/rw/work
 mount -t overlay -o "lowerdir=/mnt/ro,upperdir=/mnt/rw/upper,workdir=/mnt/rw/work" overlay /sysroot \
     || rescue_shell "Failed to mount root overlayfs at /sysroot."
 
-mkdir -p /sysroot/proc /sysroot/sys /sysroot/dev /sysroot/run
+mkdir -p /sysroot/proc /sysroot/sys /sysroot/dev /sysroot/run /run/eon-live/ro
+mount --move /mnt/ro /run/eon-live/ro 2>/dev/null || true
 mount --move /run /sysroot/run
 mount --move /dev /sysroot/dev
 mount --move /proc /sysroot/proc

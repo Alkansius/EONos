@@ -1,0 +1,359 @@
+#!/usr/bin/env bash
+# Eon OS Privileged System Installation Backend
+# Invoked by eon-installer via pkexec with a JSON config file path.
+
+set -euo pipefail
+
+[ "${EUID:-$(id -u)}" -eq 0 ] || {
+    echo "ERROR: eon-install-backend must run as root." >&2
+    exit 1
+}
+
+CONFIG_FILE="${1:-}"
+[ -n "$CONFIG_FILE" ] && [ -f "$CONFIG_FILE" ] || {
+    echo "ERROR: Missing installer config JSON file." >&2
+    exit 1
+}
+
+TARGET="/mnt/eon-target"
+
+progress() {
+    printf 'PROGRESS:%s:%s\n' "$1" "$2"
+}
+
+unmount_target() {
+    local m
+    for m in \
+        "${TARGET}/run" \
+        "${TARGET}/sys" \
+        "${TARGET}/proc" \
+        "${TARGET}/dev/pts" \
+        "${TARGET}/dev" \
+        "${TARGET}/boot" \
+        "${TARGET}"; do
+        if mountpoint -q "$m" 2>/dev/null; then
+            umount "$m" 2>/dev/null || umount -l "$m" 2>/dev/null || true
+        fi
+    done
+}
+
+cleanup() {
+    local rc=$?
+    unmount_target
+    if [ "$rc" -ne 0 ]; then
+        echo "[eon-install] ERROR: Installation aborted with exit code ${rc}" >&2
+    fi
+    exit "$rc"
+}
+trap cleanup EXIT INT TERM
+
+chroot_target() {
+    env -i \
+        HOME=/root \
+        TERM="${TERM:-xterm-256color}" \
+        PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+        chroot "$TARGET" "$@"
+}
+
+# ---------------------------------------------------------------------------
+# 1. Parse Config & Safety Checks
+# ---------------------------------------------------------------------------
+progress 5 "Validating target disk and configuration"
+
+DISK="$(jq -r '.disk' "$CONFIG_FILE")"
+FULLNAME="$(jq -r '.fullname' "$CONFIG_FILE")"
+USERNAME="$(jq -r '.username' "$CONFIG_FILE")"
+PASSWORD="$(jq -r '.password' "$CONFIG_FILE")"
+HOSTNAME="$(jq -r '.hostname' "$CONFIG_FILE")"
+TIMEZONE="$(jq -r '.timezone' "$CONFIG_FILE")"
+KEYBOARD="$(jq -r '.keyboard' "$CONFIG_FILE")"
+LOCALE="$(jq -r '.locale // "en_US.UTF-8"' "$CONFIG_FILE")"
+
+[ -b "$DISK" ] || { echo "ERROR: Not a block device: ${DISK}" >&2; exit 1; }
+[ -n "$USERNAME" ] && [ "$USERNAME" != "root" ] || { echo "ERROR: Invalid username" >&2; exit 1; }
+[ -n "$PASSWORD" ] || { echo "ERROR: Empty password is not allowed" >&2; exit 1; }
+
+# Refuse to overwrite the live boot disk.
+LIVE_DEV="$(blkid -L EON_OS 2>/dev/null || true)"
+if [ -n "$LIVE_DEV" ]; then
+    LIVE_PK="$(lsblk -no PKNAME "$LIVE_DEV" 2>/dev/null || true)"
+    LIVE_DISK="${LIVE_PK:+/dev/${LIVE_PK}}"
+    if [ -n "$LIVE_DISK" ] && [ "$DISK" = "$LIVE_DISK" ]; then
+        echo "ERROR: Refusing to wipe active live boot disk (${DISK})." >&2
+        exit 1
+    fi
+fi
+
+# Unmount any existing partitions / swaps on target disk.
+while IFS= read -r part; do
+    [ -b "$part" ] || continue
+    swapoff "$part" 2>/dev/null || true
+    umount -f "$part" 2>/dev/null || true
+done < <(lsblk -ln -o PATH "$DISK" | tail -n +2)
+
+# ---------------------------------------------------------------------------
+# 2. Partitioning & Formatting (GPT: BIOS Boot + FAT32 ESP + ext4 Root)
+# ---------------------------------------------------------------------------
+progress 15 "Partitioning ${DISK} with GPT (BIOS + UEFI + ext4)"
+
+DISK_BYTES="$(blockdev --getsize64 "$DISK")"
+TWELVE_GIB=$((12 * 1024 * 1024 * 1024))
+if [ "$DISK_BYTES" -ge "$TWELVE_GIB" ]; then
+    ESP_END="1026"
+else
+    ESP_END="514"
+fi
+
+wipefs -af "$DISK" >/dev/null 2>&1 || true
+parted -s "$DISK" mklabel gpt
+parted -s "$DISK" mkpart bios_boot 1MiB 2MiB
+parted -s "$DISK" set 1 bios_grub on
+parted -s "$DISK" mkpart efi fat32 2MiB "${ESP_END}MiB"
+parted -s "$DISK" set 2 esp on
+parted -s "$DISK" mkpart eon_root ext4 "${ESP_END}MiB" 100%
+
+partprobe "$DISK" 2>/dev/null || true
+udevadm settle 2>/dev/null || sleep 1
+
+if [[ "$DISK" =~ [0-9]$ ]]; then
+    BOOT_PART="${DISK}p2"
+    ROOT_PART="${DISK}p3"
+else
+    BOOT_PART="${DISK}2"
+    ROOT_PART="${DISK}3"
+fi
+
+for _ in $(seq 1 10); do
+    [ -b "$BOOT_PART" ] && [ -b "$ROOT_PART" ] && break
+    sleep 0.5
+done
+[ -b "$BOOT_PART" ] && [ -b "$ROOT_PART" ] || {
+    echo "ERROR: Partition nodes ${BOOT_PART} / ${ROOT_PART} did not appear." >&2
+    exit 1
+}
+
+progress 22 "Formatting filesystems (FAT32 ESP & ext4 root)"
+mkfs.vfat -F 32 -n EON_BOOT "$BOOT_PART"
+mkfs.ext4 -F -L EON_ROOT "$ROOT_PART"
+
+mkdir -p "$TARGET"
+mount "$ROOT_PART" "$TARGET"
+mkdir -p "${TARGET}/boot"
+mount "$BOOT_PART" "${TARGET}/boot"
+
+# ---------------------------------------------------------------------------
+# 3. Copy Pristine Live System Image
+# ---------------------------------------------------------------------------
+progress 30 "Copying Eon OS system image to ${ROOT_PART}"
+
+if [ -d /run/eon-live/ro ] && [ -f /run/eon-live/ro/etc/os-release ]; then
+    SRC_ROOT="/run/eon-live/ro"
+else
+    SRC_ROOT="/"
+fi
+echo "[eon-install] Copying rootfs from: ${SRC_ROOT}"
+
+rsync -aHAX --numeric-ids --info=progress2 \
+    --exclude='/boot/*' \
+    --exclude='/dev/*' \
+    --exclude='/proc/*' \
+    --exclude='/sys/*' \
+    --exclude='/run/*' \
+    --exclude='/tmp/*' \
+    --exclude='/mnt/*' \
+    --exclude='/media/*' \
+    --exclude='/var/cache/apk/*' \
+    --exclude='/lost+found' \
+    "${SRC_ROOT%/}/" "${TARGET}/" | tr '\r' '\n' | awk '
+        /[0-9]+%/ {
+            for (i=1; i<=NF; i++) {
+                if ($i ~ /^[0-9]+%$/) {
+                    pct = substr($i, 1, length($i)-1) + 0
+                    scaled = 30 + int(pct * 0.40)
+                    if (scaled > last) {
+                        printf "PROGRESS:%d:Copying system files (%d%%)\n", scaled, pct
+                        fflush()
+                        last = scaled
+                    }
+                }
+            }
+        }
+    '
+
+mkdir -p "${TARGET}/dev" "${TARGET}/proc" "${TARGET}/sys" "${TARGET}/run" "${TARGET}/tmp" "${TARGET}/mnt" "${TARGET}/media"
+chmod 1777 "${TARGET}/tmp"
+
+progress 72 "Installing Linux 7.3 kernel files to /boot"
+for kfile in vmlinuz-lts config-* System.map-*; do
+    for src_f in "${SRC_ROOT%/}/boot/"${kfile}; do
+        [ -f "$src_f" ] && [ ! -L "$src_f" ] || continue
+        cp -f "$src_f" "${TARGET}/boot/"
+    done
+done
+
+# ---------------------------------------------------------------------------
+# 4. System Configuration (fstab, hostname, timezone, keyboard, user, cleanup)
+# ---------------------------------------------------------------------------
+progress 78 "Configuring fstab, locale, keyboard, and user account"
+
+ROOT_UUID="$(blkid -s UUID -o value "$ROOT_PART")"
+BOOT_UUID="$(blkid -s UUID -o value "$BOOT_PART")"
+
+cat > "${TARGET}/etc/fstab" <<EOF
+# <fs>                 <mountpoint>  <type>  <opts>                                   <dump> <pass>
+UUID=${ROOT_UUID}      /             ext4    defaults,noatime                         0      1
+UUID=${BOOT_UUID}      /boot         vfat    umask=0077                               0      2
+tmpfs                  /tmp          tmpfs   defaults,noexec,nosuid,nodev,mode=1777   0      0
+tmpfs                  /dev/shm      tmpfs   defaults,noexec,nosuid,nodev,mode=1777   0      0
+EOF
+chmod 0644 "${TARGET}/etc/fstab"
+
+printf '%s\n' "$HOSTNAME" > "${TARGET}/etc/hostname"
+cat > "${TARGET}/etc/hosts" <<EOF
+127.0.0.1   localhost ${HOSTNAME}
+::1         localhost ${HOSTNAME} ip6-localhost ip6-loopback
+EOF
+chmod 0644 "${TARGET}/etc/hostname" "${TARGET}/etc/hosts"
+
+if [ -f "${TARGET}/usr/share/zoneinfo/${TIMEZONE}" ]; then
+    ln -sf "/usr/share/zoneinfo/${TIMEZONE}" "${TARGET}/etc/localtime"
+    printf '%s\n' "$TIMEZONE" > "${TARGET}/etc/timezone"
+fi
+
+if [ -f "${TARGET}/etc/environment" ]; then
+    if grep -q '^LANG=' "${TARGET}/etc/environment"; then
+        sed -i "s|^LANG=.*|LANG=${LOCALE}|" "${TARGET}/etc/environment"
+    else
+        printf 'LANG=%s\n' "$LOCALE" >> "${TARGET}/etc/environment"
+    fi
+fi
+
+if [ -f "${TARGET}/etc/profile.d/99-eon-env.sh" ]; then
+    if grep -q '^export LANG=' "${TARGET}/etc/profile.d/99-eon-env.sh"; then
+        sed -i "s|^export LANG=.*|export LANG=\"\${LANG:-${LOCALE}}\"|" "${TARGET}/etc/profile.d/99-eon-env.sh"
+    else
+        printf 'export LANG="${LANG:-%s}"\n' "$LOCALE" >> "${TARGET}/etc/profile.d/99-eon-env.sh"
+    fi
+fi
+
+case "$KEYBOARD" in
+    ua+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'ua')]" ;;
+    pl+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'pl')]" ;;
+    cz+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'cz')]" ;;
+    de+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'de')]" ;;
+    fr+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'fr')]" ;;
+    nl+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'nl')]" ;;
+    no+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'no')]" ;;
+    se+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'se')]" ;;
+    fi+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'fi')]" ;;
+    md+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'md')]" ;;
+    hu+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'hu')]" ;;
+    ge+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'ge')]" ;;
+    am+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'am')]" ;;
+    kz+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'kz')]" ;;
+    *)     XKB_SOURCES="[('xkb', 'us')]" ;;
+esac
+
+mkdir -p "${TARGET}/etc/dconf/db/local.d"
+cat > "${TARGET}/etc/dconf/db/local.d/01-eon-input" <<EOF
+[org/gnome/desktop/input-sources]
+sources=${XKB_SOURCES}
+EOF
+chmod 0644 "${TARGET}/etc/dconf/db/local.d/01-eon-input"
+
+# Remove Live-only installer shortcuts, polkit override, and live initramfs hook.
+rm -f \
+    "${TARGET}/usr/share/applications/eon-installer.desktop" \
+    "${TARGET}/etc/skel/Desktop/eon-installer.desktop" \
+    "${TARGET}/home/"*/Desktop/eon-installer.desktop \
+    "${TARGET}/etc/polkit-1/rules.d/52-eon-installer.rules" \
+    "${TARGET}/usr/share/mkinitfs/initramfs-eon-live" \
+    "${TARGET}/etc/mkinitfs/features.d/live.files"
+
+# Configure target user account.
+if [ "$USERNAME" != "eon" ]; then
+    if chroot_target id -u eon >/dev/null 2>&1; then
+        chroot_target userdel -r eon >/dev/null 2>&1 || true
+    fi
+    chroot_target useradd -m -s /bin/bash -G wheel,users,netdev,video,audio,input,plugdev -c "$FULLNAME" "$USERNAME"
+    mkdir -p "${TARGET}/home/${USERNAME}/.config"
+    if [ -f "${TARGET}/etc/skel/.config/user-dirs.dirs" ]; then
+        cp "${TARGET}/etc/skel/.config/user-dirs.dirs" "${TARGET}/home/${USERNAME}/.config/user-dirs.dirs"
+    fi
+    chroot_target chown -R "${USERNAME}:${USERNAME}" "/home/${USERNAME}"
+    chroot_target su -s /bin/sh "$USERNAME" -c "HOME=/home/${USERNAME} xdg-user-dirs-update" || true
+else
+    chroot_target usermod -c "$FULLNAME" eon
+fi
+
+printf '%s:%s\nroot:%s\n' "$USERNAME" "$PASSWORD" "$PASSWORD" | chroot_target chpasswd
+
+mkdir -p "${TARGET}/var/lib/AccountsService/users"
+cat > "${TARGET}/var/lib/AccountsService/users/${USERNAME}" <<EOF
+[User]
+Language=${LOCALE}
+XSession=gnome
+SystemAccount=false
+EOF
+chmod 0644 "${TARGET}/var/lib/AccountsService/users/${USERNAME}"
+
+# ---------------------------------------------------------------------------
+# 5. Rebuild Standard Disk initramfs & Install Limine Bootloader
+# ---------------------------------------------------------------------------
+progress 85 "Generating disk initramfs for Linux 7.3"
+
+cat > "${TARGET}/etc/mkinitfs/mkinitfs.conf" <<'EOF'
+features="ata base ext4 kms mmc nvme plymouth scsi usb vfat virtio"
+EOF
+
+mkdir -p "${TARGET}/dev/pts" "${TARGET}/proc" "${TARGET}/sys" "${TARGET}/run"
+mount --bind /dev "${TARGET}/dev"
+mount --bind /dev/pts "${TARGET}/dev/pts"
+mount -t proc proc "${TARGET}/proc"
+mount -t sysfs sysfs "${TARGET}/sys"
+mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs "${TARGET}/run"
+
+KVER="$(basename "$(find "${TARGET}/lib/modules" -mindepth 1 -maxdepth 1 -type d | head -n1)")"
+[ -n "$KVER" ] || { echo "ERROR: Kernel modules directory not found in target." >&2; exit 1; }
+
+chroot_target dconf update
+chroot_target mkinitfs -C zstd -o /boot/initramfs-lts "$KVER"
+
+progress 93 "Installing Limine BIOS + UEFI bootloader"
+
+mkdir -p "${TARGET}/boot/limine" "${TARGET}/boot/EFI/BOOT" "${TARGET}/boot/EFI/eon"
+
+cat > "${TARGET}/boot/limine/limine.conf" <<EOF
+timeout: 0
+quiet: yes
+
+/Eon OS
+    protocol: linux
+    path: boot():/vmlinuz-lts
+    module_path: boot():/initramfs-lts
+    cmdline: root=UUID=${ROOT_UUID} rootfstype=ext4 rw quiet splash plymouth.ignore-udev plymouth.use-simpledrm loglevel=3 rd.udev.log_level=3 vt.global_cursor_default=0 nowatchdog
+EOF
+chmod 0644 "${TARGET}/boot/limine/limine.conf"
+
+cp -f "${TARGET}/usr/share/limine/BOOTX64.EFI" "${TARGET}/boot/EFI/BOOT/BOOTX64.EFI"
+cp -f "${TARGET}/usr/share/limine/BOOTX64.EFI" "${TARGET}/boot/EFI/eon/BOOTX64.EFI"
+cp -f "${TARGET}/usr/share/limine/limine-bios.sys" "${TARGET}/boot/limine/limine-bios.sys"
+
+if command -v limine >/dev/null 2>&1; then
+    limine bios-install "$DISK" || echo "[eon-install] WARNING: limine bios-install returned non-zero"
+fi
+
+if [ -d /sys/firmware/efi ] && command -v efibootmgr >/dev/null 2>&1; then
+    # Remove stale Eon OS entries if reinstalling on the same machine.
+    while IFS= read -r bootnum; do
+        efibootmgr -b "$bootnum" -B >/dev/null 2>&1 || true
+    done < <(efibootmgr 2>/dev/null | awk '/Eon OS/ {sub(/^Boot/, "", $1); sub(/\*.*/, "", $1); print $1}')
+    efibootmgr --create --disk "$DISK" --part 2 --label "Eon OS" --loader '\EFI\BOOT\BOOTX64.EFI' >/dev/null 2>&1 || \
+        echo "[eon-install] WARNING: efibootmgr could not update UEFI NVRAM (removable fallback \\EFI\\BOOT\\BOOTX64.EFI is present)"
+fi
+
+progress 98 "Finalizing and syncing filesystems"
+sync
+unmount_target
+
+progress 100 "Installation complete!"

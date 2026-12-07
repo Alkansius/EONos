@@ -60,6 +60,12 @@ chroot_exec apk add --no-cache \
     zram-init-openrc \
     util-linux \
     blkid \
+    lsblk \
+    parted \
+    sfdisk \
+    efibootmgr \
+    rsync \
+    py3-gobject3 \
     shadow \
     bash \
     bash-completion \
@@ -74,6 +80,18 @@ chroot_exec apk add --no-cache \
     linux-pam \
     fontconfig \
     font-inter \
+    font-dejavu \
+    font-noto-common \
+    font-noto-georgian \
+    font-noto-armenian \
+    lang \
+    musl-locales \
+    musl-locales-lang \
+    gettext \
+    iso-codes \
+    iso-codes-lang \
+    xkeyboard-config \
+    xkeyboard-config-lang \
     hicolor-icon-theme \
     gtk-update-icon-cache \
     mesa-dri-gallium \
@@ -146,6 +164,8 @@ else
 fi
 
 cat > "${ROOTFS}/etc/environment" <<'EOF'
+LANG=en_US.UTF-8
+MUSL_LOCPATH=/usr/share/i18n/locales/musl
 RUST_MIN_STACK=8388608
 MESA_SHADER_CACHE_MAX_SIZE=2G
 MOZ_ENABLE_WAYLAND=1
@@ -156,12 +176,27 @@ chmod 0644 "${ROOTFS}/etc/environment"
 mkdir -p "${ROOTFS}/etc/profile.d"
 cat > "${ROOTFS}/etc/profile.d/99-eon-env.sh" <<'EOF'
 # Eon OS global runtime defaults for musl/Wayland/GPU shader caching.
+export LANG="${LANG:-en_US.UTF-8}"
+export MUSL_LOCPATH=/usr/share/i18n/locales/musl
 export RUST_MIN_STACK=8388608
 export MESA_SHADER_CACHE_MAX_SIZE=2G
 export MOZ_ENABLE_WAYLAND=1
 export ELECTRON_OZONE_PLATFORM_HINT=auto
 EOF
 chmod 0644 "${ROOTFS}/etc/profile.d/99-eon-env.sh"
+
+# Ensure all supported European/Eurasian UTF-8 locales are discoverable under MUSL_LOCPATH.
+MUSL_LOC_DIR="${ROOTFS}/usr/share/i18n/locales/musl"
+if [ -f "${MUSL_LOC_DIR}/en_US.UTF-8" ]; then
+    for loc in \
+        uk_UA.UTF-8 pl_PL.UTF-8 cs_CZ.UTF-8 de_DE.UTF-8 fr_FR.UTF-8 \
+        nl_NL.UTF-8 nb_NO.UTF-8 sv_SE.UTF-8 fi_FI.UTF-8 ro_MD.UTF-8 \
+        ro_RO.UTF-8 hu_HU.UTF-8 ka_GE.UTF-8 hy_AM.UTF-8 kk_KZ.UTF-8; do
+        if [ ! -e "${MUSL_LOC_DIR}/${loc}" ]; then
+            ln -s en_US.UTF-8 "${MUSL_LOC_DIR}/${loc}"
+        fi
+    done
+fi
 
 # ---------------------------------------------------------------------------
 # 3. Performance, ZRAM, Sysctl, I/O Schedulers & Hardened Security

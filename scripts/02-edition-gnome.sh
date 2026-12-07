@@ -54,6 +54,21 @@ for pkg in "${FORBIDDEN_PKGS[@]}"; do
     fi
 done
 
+# Keep only English and the 14 supported European/Eurasian locale trees to keep the ISO lean.
+if [ -d "${ROOTFS}/usr/share/locale" ]; then
+    for loc_dir in "${ROOTFS}/usr/share/locale"/*; do
+        [ -d "$loc_dir" ] || continue
+        loc_name="$(basename "$loc_dir")"
+        case "$loc_name" in
+            C|en|en_*|uk|uk_*|pl|pl_*|cs|cs_*|de|de_*|fr|fr_*|nl|nl_*|nb|nb_*|nn|nn_*|no|no_*|sv|sv_*|fi|fi_*|ro|ro_*|mo|mo_*|hu|hu_*|ka|ka_*|hy|hy_*|kk|kk_*)
+                ;;
+            *)
+                rm -rf "$loc_dir"
+                ;;
+        esac
+    done
+fi
+
 # ---------------------------------------------------------------------------
 # 2. XDG User Dirs (/etc/skel & eon user) and GDM OpenRC Integration
 # ---------------------------------------------------------------------------
@@ -386,5 +401,36 @@ fi
 
 chroot_exec glib-compile-schemas /usr/share/glib-2.0/schemas/
 chroot_exec dconf update
+
+# ---------------------------------------------------------------------------
+# 8. Install Eon OS Graphical Installer (GTK4 + Libadwaita)
+# ---------------------------------------------------------------------------
+step "02.8: Installing Eon OS graphical installer into Live environment"
+
+INSTALLER_SRC="${PROJECT_DIR}/installer"
+[ -d "$INSTALLER_SRC" ] || die "Installer directory not found: ${INSTALLER_SRC}"
+
+mkdir -p \
+    "${ROOTFS}/usr/bin" \
+    "${ROOTFS}/usr/libexec" \
+    "${ROOTFS}/usr/share/eon-installer" \
+    "${ROOTFS}/usr/share/polkit-1/actions" \
+    "${ROOTFS}/etc/polkit-1/rules.d" \
+    "${ROOTFS}/usr/share/applications" \
+    "${ROOTFS}/etc/skel/Desktop"
+
+install -m 0755 "${INSTALLER_SRC}/eon-installer" "${ROOTFS}/usr/bin/eon-installer"
+install -m 0755 "${INSTALLER_SRC}/eon-install-backend" "${ROOTFS}/usr/libexec/eon-install-backend"
+install -m 0644 "${INSTALLER_SRC}/style.css" "${ROOTFS}/usr/share/eon-installer/style.css"
+install -m 0644 "${INSTALLER_SRC}/org.eonos.installer.policy" "${ROOTFS}/usr/share/polkit-1/actions/org.eonos.installer.policy"
+install -m 0644 "${INSTALLER_SRC}/52-eon-installer.rules" "${ROOTFS}/etc/polkit-1/rules.d/52-eon-installer.rules"
+install -m 0644 "${INSTALLER_SRC}/eon-installer.desktop" "${ROOTFS}/usr/share/applications/eon-installer.desktop"
+install -m 0755 "${INSTALLER_SRC}/eon-installer.desktop" "${ROOTFS}/etc/skel/Desktop/eon-installer.desktop"
+
+if [ -d "${ROOTFS}/home/eon" ]; then
+    mkdir -p "${ROOTFS}/home/eon/Desktop"
+    install -m 0755 "${INSTALLER_SRC}/eon-installer.desktop" "${ROOTFS}/home/eon/Desktop/eon-installer.desktop"
+    chroot_exec chown -R eon:eon /home/eon/Desktop
+fi
 
 log "Stage 02 (GNOME 51 edition) complete."
