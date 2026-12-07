@@ -72,6 +72,7 @@ chroot_exec apk add --no-cache \
     tzdata \
     ca-certificates \
     curl \
+    fastfetch \
     git \
     unzip \
     jq \
@@ -255,6 +256,12 @@ net.ipv4.icmp_echo_ignore_broadcasts=1
 EOF
 chmod 0644 "${ROOTFS}/etc/sysctl.d/99-eon-security.conf"
 
+cat > "${ROOTFS}/etc/sysctl.d/99-eon-quiet.conf" <<'EOF'
+# Suppress runtime kernel console log output over Plymouth and GDM.
+kernel.printk = 0 0 0 0
+EOF
+chmod 0644 "${ROOTFS}/etc/sysctl.d/99-eon-quiet.conf"
+
 mkdir -p "${ROOTFS}/etc/udev/rules.d"
 cat > "${ROOTFS}/etc/udev/rules.d/60-ioschedulers.rules" <<'EOF'
 # Set zero-overhead 'none' scheduler for NVMe and 'mq-deadline' for SATA/MMC storage.
@@ -308,7 +315,7 @@ quiet: yes
     protocol: linux
     path: boot():/boot/vmlinuz-lts
     module_path: boot():/boot/initramfs-lts
-    cmdline: quiet splash plymouth.ignore-udev plymouth.use-simpledrm loglevel=3 rd.udev.log_level=3 vt.global_cursor_default=0 nowatchdog
+    cmdline: quiet splash loglevel=0 udev.log_level=0 rd.udev.log_level=0 vt.global_cursor_default=0 console=tty3 plymouth.ignore-udev plymouth.use-simpledrm nowatchdog
 EOF
 chmod 0644 "${ROOTFS}/boot/limine/limine.conf"
 
@@ -510,6 +517,47 @@ add_rc_service mount-ro shutdown
 add_rc_service killprocs shutdown
 add_rc_service savecache shutdown
 
+# Silence OpenRC console output and keep tty1 clean for Plymouth -> GDM handoff.
+mkdir -p "${ROOTFS}/usr/libexec"
+cat > "${ROOTFS}/usr/libexec/eon-openrc-quiet" <<'EOF'
+#!/bin/sh
+# Silence OpenRC boot/shutdown output on tty1 unless eon.verbose is set on kernel cmdline.
+if grep -qw 'eon\.verbose' /proc/cmdline 2>/dev/null; then
+    exec /sbin/openrc "$@"
+fi
+mkdir -p /run 2>/dev/null || true
+if [ -w /run ]; then
+    exec /sbin/openrc "$@" >> /run/openrc-boot.log 2>&1
+fi
+exec /sbin/openrc "$@" >/dev/null 2>&1
+EOF
+chmod 0755 "${ROOTFS}/usr/libexec/eon-openrc-quiet"
+
+cat > "${ROOTFS}/etc/inittab" <<'EOF'
+# /etc/inittab — Eon OS silent boot (OpenRC logged to /run/openrc-boot.log; TTY2-TTY6 for recovery)
+
+::sysinit:/usr/libexec/eon-openrc-quiet sysinit
+::sysinit:/usr/libexec/eon-openrc-quiet boot
+::wait:/usr/libexec/eon-openrc-quiet default
+
+# Keep tty1 clean for Plymouth/GDM; recovery shells remain available on Ctrl+Alt+F2..F6.
+tty2::respawn:/sbin/getty 38400 tty2
+tty3::respawn:/sbin/getty 38400 tty3
+tty4::respawn:/sbin/getty 38400 tty4
+tty5::respawn:/sbin/getty 38400 tty5
+tty6::respawn:/sbin/getty 38400 tty6
+
+::ctrlaltdel:/sbin/reboot
+::shutdown:/usr/libexec/eon-openrc-quiet shutdown
+EOF
+chmod 0644 "${ROOTFS}/etc/inittab"
+
+cat > "${ROOTFS}/etc/issue" <<'EOF'
+Eon OS 1.0 (\l)
+
+EOF
+chmod 0644 "${ROOTFS}/etc/issue"
+
 # ---------------------------------------------------------------------------
 # 7. PipeWire + WirePlumber XDG Autostart (Non-systemd Session)
 # ---------------------------------------------------------------------------
@@ -563,19 +611,22 @@ EOF
 chmod 0644 "${ROOTFS}/etc/xdg/autostart/eon-pipewire.desktop"
 
 # ---------------------------------------------------------------------------
-# 8. Flatpak, Bazaar App Store & Polkit Rules
+# 8. Flatpak, Flathub Repository & Polkit Rules
 # ---------------------------------------------------------------------------
-step "01.8: Installing Flathub + Bazaar via dbus-run-session and configuring Polkit"
+step "01.8: Configuring Flathub repository via dbus-run-session and Polkit rules"
 
 chroot_exec dbus-run-session -- sh -ec '
     flatpak remote-add --if-not-exists --system flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-    flatpak info --system io.github.kolunmi.Bazaar >/dev/null 2>&1 || \
-        flatpak install --system -y --noninteractive flathub io.github.kolunmi.Bazaar
+    if flatpak info --system io.github.kolunmi.Bazaar >/dev/null 2>&1; then
+        flatpak uninstall --system -y --noninteractive io.github.kolunmi.Bazaar || true
+        flatpak uninstall --system --unused -y --noninteractive || true
+    fi
+    flatpak update --system --appstream -y --noninteractive || true
 '
 
 mkdir -p "${ROOTFS}/etc/polkit-1/rules.d"
 cat > "${ROOTFS}/etc/polkit-1/rules.d/50-flatpak.rules" <<'EOF'
-/* Allow Eon OS desktop users to manage system-wide Flatpak apps via Bazaar without prompts. */
+/* Allow Eon OS desktop users to manage system-wide Flatpak apps via GNOME Software without prompts. */
 polkit.addRule(function(action, subject) {
     if (action.id.indexOf("org.freedesktop.Flatpak.") === 0 &&
         subject.isInGroup("users")) {
@@ -606,10 +657,136 @@ chmod 0644 "${ROOTFS}/etc/polkit-1/rules.d/51-network-power.rules"
 # ---------------------------------------------------------------------------
 step "01.9: Applying Eon OS branding, Fluent icon theme, and font cache"
 
-mkdir -p "${ROOTFS}/usr/share/icons/hicolor/256x256/apps" "${ROOTFS}/usr/share/pixmaps"
-install -m 0644 "${PROJECT_DIR}/eon-os-logo.png" "${ROOTFS}/usr/share/icons/hicolor/256x256/apps/eon-os-logo.png"
-install -m 0644 "${PROJECT_DIR}/eon-os-logo.png" "${ROOTFS}/usr/share/pixmaps/eon-os-logo.png"
+mkdir -p \
+    "${ROOTFS}/usr/share/icons/hicolor/128x128/apps" \
+    "${ROOTFS}/usr/share/icons/hicolor/256x256/apps" \
+    "${ROOTFS}/usr/share/icons/hicolor/512x512/apps" \
+    "${ROOTFS}/usr/share/pixmaps"
+
+# Use EONos.png as the system About/app icon (proportionally centered in square hicolor canvases).
+if command -v python3 >/dev/null 2>&1 && python3 -c 'import PIL' >/dev/null 2>&1; then
+    python3 - "${PROJECT_DIR}/EONos.png" "${ROOTFS}/usr/share/icons/hicolor" <<'PYEOF'
+import os
+import sys
+from PIL import Image
+
+src, hicolor_dir = sys.argv[1], sys.argv[2]
+im = Image.open(src).convert("RGBA")
+for size in (128, 256, 512):
+    scale = min(size / im.width, size / im.height)
+    new_w = max(1, round(im.width * scale))
+    new_h = max(1, round(im.height * scale))
+    resized = im.resize((new_w, new_h), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    canvas.paste(resized, ((size - new_w) // 2, (size - new_h) // 2), resized)
+    out_path = os.path.join(hicolor_dir, f"{size}x{size}", "apps", "eon-os-logo.png")
+    canvas.save(out_path, format="PNG", optimize=True)
+PYEOF
+    chmod 0644 "${ROOTFS}/usr/share/icons/hicolor/"*/apps/eon-os-logo.png
+else
+    install -m 0644 "${PROJECT_DIR}/EONos.png" "${ROOTFS}/usr/share/icons/hicolor/256x256/apps/eon-os-logo.png"
+fi
+
+install -m 0644 "${PROJECT_DIR}/EONos.png" "${ROOTFS}/usr/share/pixmaps/eon-os-logo.png"
+install -m 0644 "${PROJECT_DIR}/eon-os-logo.png" "${ROOTFS}/usr/share/pixmaps/eon-os-banner.png"
 install -m 0644 "${PROJECT_DIR}/ascii.png" "${ROOTFS}/usr/share/pixmaps/eon-ascii.png"
+
+# Generate crisp 24-bit ANSI gradient ASCII logo matching ascii.png and configure Fastfetch system-wide.
+mkdir -p "${ROOTFS}/usr/share/eon" "${ROOTFS}/etc/xdg/fastfetch" "${ROOTFS}/etc/fastfetch"
+if command -v python3 >/dev/null 2>&1; then
+    python3 - "${ROOTFS}/usr/share/eon/eon-ascii.txt" <<'PYEOF'
+import sys
+
+lines = [
+    "███████╗ ██████╗ ███╗   ██╗   ██████╗ ███████╗",
+    "██╔════╝██╔═══██╗████╗  ██║  ██╔═══██╗██╔════╝",
+    "█████╗  ██║   ██║██╔██╗ ██║  ██║   ██║███████╗",
+    "██╔══╝  ██║   ██║██║╚██╗██║  ██║   ██║╚════██║",
+    "███████╗╚██████╔╝██║ ╚████║  ╚██████╔╝███████║",
+    "╚══════╝ ╚═════╝ ╚═╝  ╚═══╝   ╚═════╝ ╚══════╝",
+]
+start_rgb = (55, 199, 201)
+end_rgb = (236, 237, 238)
+width = max(len(line) for line in lines)
+
+out_lines = []
+for line in lines:
+    buf = []
+    for idx, ch in enumerate(line):
+        if ch == " ":
+            buf.append(" ")
+        else:
+            t = idx / max(1, width - 1)
+            r = round(start_rgb[0] + (end_rgb[0] - start_rgb[0]) * t)
+            g = round(start_rgb[1] + (end_rgb[1] - start_rgb[1]) * t)
+            b = round(start_rgb[2] + (end_rgb[2] - start_rgb[2]) * t)
+            buf.append(f"\x1b[38;2;{r};{g};{b}m{ch}")
+    buf.append("\x1b[0m")
+    out_lines.append("".join(buf))
+
+with open(sys.argv[1], "w", encoding="utf-8") as f:
+    f.write("\n".join(out_lines) + "\n")
+PYEOF
+else
+    cat > "${ROOTFS}/usr/share/eon/eon-ascii.txt" <<'EOF'
+███████╗ ██████╗ ███╗   ██╗   ██████╗ ███████╗
+██╔════╝██╔═══██╗████╗  ██║  ██╔═══██╗██╔════╝
+█████╗  ██║   ██║██╔██╗ ██║  ██║   ██║███████╗
+██╔══╝  ██║   ██║██║╚██╗██║  ██║   ██║╚════██║
+███████╗╚██████╔╝██║ ╚████║  ╚██████╔╝███████║
+╚══════╝ ╚═════╝ ╚═╝  ╚═══╝   ╚═════╝ ╚══════╝
+EOF
+fi
+chmod 0644 "${ROOTFS}/usr/share/eon/eon-ascii.txt"
+
+cat > "${ROOTFS}/etc/xdg/fastfetch/config.jsonc" <<'EOF'
+{
+  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+  "logo": {
+    "type": "file-raw",
+    "source": "/usr/share/eon/eon-ascii.txt",
+    "position": "top",
+    "padding": {
+      "top": 1,
+      "left": 1,
+      "bottom": 1
+    }
+  },
+  "display": {
+    "separator": " ❯ ",
+    "color": {
+      "keys": "38;2;55;199;201",
+      "title": "38;2;130;215;217"
+    }
+  },
+  "modules": [
+    "title",
+    "separator",
+    "os",
+    "host",
+    "kernel",
+    "uptime",
+    "packages",
+    "shell",
+    "de",
+    "wm",
+    "theme",
+    "icons",
+    "terminal",
+    "cpu",
+    "gpu",
+    "memory",
+    "swap",
+    "disk",
+    "localip",
+    "break",
+    "colors"
+  ]
+}
+EOF
+chmod 0644 "${ROOTFS}/etc/xdg/fastfetch/config.jsonc"
+cp "${ROOTFS}/etc/xdg/fastfetch/config.jsonc" "${ROOTFS}/etc/fastfetch/config.jsonc"
+chmod 0644 "${ROOTFS}/etc/fastfetch/config.jsonc"
 
 chroot_exec gtk-update-icon-cache -f -t /usr/share/icons/hicolor
 

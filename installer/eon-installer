@@ -373,7 +373,7 @@ class EonInstallerWindow(Adw.ApplicationWindow):
         box.set_valign(Gtk.Align.CENTER)
         box.set_halign(Gtk.Align.CENTER)
 
-        logo_path = find_asset("/usr/share/pixmaps/eon-os-logo.png", "../eon-os-logo.png")
+        logo_path = find_asset("/usr/share/pixmaps/eon-os-banner.png", "../eon-os-logo.png")
         if logo_path:
             pic = Gtk.Picture.new_for_filename(logo_path)
             pic.set_content_fit(Gtk.ContentFit.CONTAIN)

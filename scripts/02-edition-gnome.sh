@@ -31,6 +31,8 @@ chroot_exec apk add --no-cache \
     gvfs-smb \
     gnome-clocks \
     gnome-calculator \
+    gnome-software \
+    gnome-software-plugin-flatpak \
     nautilus \
     papers \
     resources \
@@ -40,7 +42,7 @@ chroot_exec apk add --no-cache \
 FORBIDDEN_PKGS=(
     chromium firefox epiphany
     gnome gnome-apps-extra
-    gnome-software gnome-font-viewer gnome-characters
+    gnome-font-viewer gnome-characters
     totem showtime gnome-music decibels rhythmbox
     loupe eog gnome-text-editor
     gnome-calendar gnome-contacts gnome-maps gnome-weather geary
@@ -134,6 +136,7 @@ if [ -d "$DBUS_SVC_DIR" ]; then
 fi
 
 MASKED_AUTOSTART=(
+    "org.gnome.Software.desktop"
     "localsearch-3.desktop"
     "tracker-miner-fs-3.desktop"
     "org.gnome.Evolution-alarm-notify.desktop"
@@ -181,6 +184,30 @@ disable-external=true
 
 [org/gnome/control-center]
 whitelisted-panels=['wifi', 'network', 'bluetooth', 'display', 'sound', 'power', 'multitasking', 'background', 'appearance', 'notifications', 'search', 'applications', 'privacy', 'sharing', 'mouse', 'keyboard', 'printers', 'color', 'wacom', 'universal-access', 'system', 'region', 'datetime', 'users', 'about', 'wellbeing']
+
+[org/gnome/desktop/notifications]
+application-children=['org-gnome-extensions', 'org-gnome-shell-extensions', 'com-mattjakeman-extensionmanager']
+
+[org/gnome/desktop/notifications/application/org-gnome-extensions]
+application-id='org.gnome.Extensions.desktop'
+enable=false
+show-banners=false
+enable-sound-alerts=false
+show-in-lock-screen=false
+
+[org/gnome/desktop/notifications/application/org-gnome-shell-extensions]
+application-id='org.gnome.Shell.Extensions.desktop'
+enable=false
+show-banners=false
+enable-sound-alerts=false
+show-in-lock-screen=false
+
+[org/gnome/desktop/notifications/application/com-mattjakeman-extensionmanager]
+application-id='com.mattjakeman.ExtensionManager.desktop'
+enable=false
+show-banners=false
+enable-sound-alerts=false
+show-in-lock-screen=false
 EOF
 chmod 0644 "${ROOTFS}/etc/dconf/db/local.d/00-eon-gnome"
 
@@ -349,6 +376,13 @@ disable-external=true
 [org.gnome.login-screen]
 logo='/usr/share/pixmaps/eon-gdm-logo.png'
 fallback-logo='/usr/share/pixmaps/eon-gdm-logo.png'
+
+[org.gnome.software]
+download-updates=false
+download-updates-notify=false
+first-run=false
+install-bundles-system-wide=true
+packaging-format-preference=['flatpak']
 EOF
 chmod 0644 "${ROOTFS}/usr/share/glib-2.0/schemas/99-eon-os.gschema.override"
 
@@ -432,5 +466,20 @@ if [ -d "${ROOTFS}/home/eon" ]; then
     install -m 0755 "${INSTALLER_SRC}/eon-installer.desktop" "${ROOTFS}/home/eon/Desktop/eon-installer.desktop"
     chroot_exec chown -R eon:eon /home/eon/Desktop
 fi
+
+# Set edition variant ("One") in /etc/os-release for System Info while keeping unified Eon OS branding.
+rm -f "${ROOTFS}/etc/os-release"
+cat > "${ROOTFS}/etc/os-release" <<'EOF'
+NAME="Eon OS"
+PRETTY_NAME="Eon OS One 1.0"
+ID=eon
+ID_LIKE=alpine
+VERSION_ID=1.0
+VARIANT="One"
+VARIANT_ID=one
+HOME_URL="https://github.com/Alkansius/EONos"
+LOGO=eon-os-logo
+EOF
+chmod 0644 "${ROOTFS}/etc/os-release"
 
 log "Stage 02 (GNOME 51 edition) complete."

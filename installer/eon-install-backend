@@ -331,7 +331,7 @@ quiet: yes
     protocol: linux
     path: boot():/vmlinuz-lts
     module_path: boot():/initramfs-lts
-    cmdline: root=UUID=${ROOT_UUID} rootfstype=ext4 rw quiet splash plymouth.ignore-udev plymouth.use-simpledrm loglevel=3 rd.udev.log_level=3 vt.global_cursor_default=0 nowatchdog
+    cmdline: root=UUID=${ROOT_UUID} rootfstype=ext4 rw quiet splash loglevel=0 udev.log_level=0 rd.udev.log_level=0 vt.global_cursor_default=0 console=tty3 plymouth.ignore-udev plymouth.use-simpledrm nowatchdog
 EOF
 chmod 0644 "${TARGET}/boot/limine/limine.conf"
 

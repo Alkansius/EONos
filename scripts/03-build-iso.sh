@@ -39,12 +39,14 @@ rescue_shell() {
 
 [ -c /dev/null ] || mknod -m 666 /dev/null c 1 3
 mount -t proc -o nosuid,noexec,nodev proc /proc
+echo "0 0 0 0" > /proc/sys/kernel/printk 2>/dev/null || true
 mount -t sysfs -o nosuid,noexec,nodev sysfs /sys
 mount -t devtmpfs -o exec,nosuid,mode=0755 devtmpfs /dev 2>/dev/null \
     || mount -t tmpfs -o exec,nosuid,mode=0755 tmpfs /dev
 [ -c /dev/null ] || mknod -m 666 /dev/null c 1 3
 [ -c /dev/console ] || mknod -m 600 /dev/console c 5 1
 [ -c /dev/ptmx ] || mknod -m 666 /dev/ptmx c 5 2
+printf '\033[?25l\033[2J\033[H' > /dev/tty1 2>/dev/null || true
 mkdir -p /dev/pts
 mount -t devpts -o gid=5,mode=0620 devpts /dev/pts
 mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /run
