@@ -1,0 +1,6 @@
+build/
+out/
+*.iso
+*.iso.sha256
+*.squashfs
+*.tar.gz

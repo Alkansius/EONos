@@ -1,0 +1,612 @@
+#!/usr/bin/env bash
+# Stage 01: Eon OS Core Base Layer (Alpine 3.25, Kernel 7.3, OpenRC, GPU/VA-API,
+# Performance & Security Tuning, Limine, Plymouth, NetworkManager, PipeWire, Flatpak+Bazaar).
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/common.sh
+source "${SCRIPT_DIR}/lib/common.sh"
+
+require_root "$@"
+
+EON_USER_PASS="${EON_USER_PASS:-eon}"
+EON_ROOT_PASS="${EON_ROOT_PASS:-eon}"
+FLUENT_ICON_REPO="${FLUENT_ICON_REPO:-https://github.com/Alkansius/Fluent-icon-Eon-OS.git}"
+
+add_rc_service() {
+    local svc="$1"
+    local runlevel="$2"
+    if [ -x "${ROOTFS}/etc/init.d/${svc}" ]; then
+        chroot_exec rc-update add "$svc" "$runlevel" >/dev/null 2>&1 || chroot_exec rc-update add "$svc" "$runlevel"
+    else
+        warn "OpenRC service '${svc}' not present in /etc/init.d; skipping runlevel '${runlevel}'"
+    fi
+}
+
+del_rc_service() {
+    local svc="$1"
+    local rl
+    for rl in sysinit boot default shutdown nonetwork; do
+        chroot_exec rc-update del "$svc" "$rl" >/dev/null 2>&1 || true
+    done
+}
+
+# ---------------------------------------------------------------------------
+# 1. Repositories & Base System / Kernel 7.3 / GPU / VA-API / Codecs
+# ---------------------------------------------------------------------------
+step "01.1: Configuring Alpine 3.25 repositories and installing base + GPU/VA-API stack"
+
+cat > "${ROOTFS}/etc/apk/repositories" <<'EOF'
+https://cdn.alpinelinux.org/v3.25/main
+https://cdn.alpinelinux.org/v3.25/community
+EOF
+
+chroot_exec apk update
+chroot_exec apk upgrade --available
+
+chroot_exec apk add --no-cache \
+    alpine-base \
+    openrc \
+    linux-lts \
+    linux-firmware \
+    mkinitfs \
+    zstd \
+    eudev \
+    eudev-openrc \
+    udev-init-scripts \
+    udev-init-scripts-openrc \
+    zram-init \
+    zram-init-openrc \
+    util-linux \
+    blkid \
+    shadow \
+    bash \
+    bash-completion \
+    tzdata \
+    ca-certificates \
+    curl \
+    git \
+    unzip \
+    jq \
+    dosfstools \
+    e2fsprogs \
+    linux-pam \
+    fontconfig \
+    font-inter \
+    hicolor-icon-theme \
+    gtk-update-icon-cache \
+    mesa-dri-gallium \
+    mesa-egl \
+    mesa-gbm \
+    mesa-gl \
+    mesa-vulkan-intel \
+    mesa-vulkan-ati \
+    libva \
+    libva-utils \
+    intel-media-driver \
+    libva-intel-driver \
+    mesa-va-gallium \
+    ffmpeg-libs \
+    dav1d \
+    gst-plugins-base \
+    gst-plugins-good \
+    gst-plugins-bad \
+    gst-plugins-ugly \
+    gst-libav \
+    elogind \
+    elogind-openrc \
+    polkit \
+    polkit-openrc \
+    polkit-elogind \
+    dbus \
+    dbus-openrc \
+    doas \
+    limine \
+    plymouth \
+    plymouth-drm \
+    plymouth-themes \
+    plymouth-openrc-plugin \
+    networkmanager \
+    networkmanager-openrc \
+    networkmanager-wifi \
+    wireless-regdb \
+    bluez \
+    bluez-openrc \
+    upower \
+    pipewire \
+    pipewire-pulse \
+    pipewire-alsa \
+    pipewire-spa-bluez \
+    wireplumber \
+    flatpak \
+    xdg-desktop-portal \
+    xdg-desktop-portal-gnome \
+    xdg-desktop-portal-gtk
+
+# ---------------------------------------------------------------------------
+# 2. PAM / elogind & musl Compatibility Environment
+# ---------------------------------------------------------------------------
+step "01.2: Configuring elogind PAM integration and musl/Wayland environment"
+
+mkdir -p "${ROOTFS}/etc/pam.d"
+if [ ! -f "${ROOTFS}/etc/pam.d/base-session" ] && [ -f "${ROOTFS}/usr/lib/pam.d/base-session" ]; then
+    cp "${ROOTFS}/usr/lib/pam.d/base-session" "${ROOTFS}/etc/pam.d/base-session"
+fi
+
+if [ -f "${ROOTFS}/etc/pam.d/base-session" ]; then
+    # Ensure pam_elogind.so is active and not commented out.
+    if grep -Eq '^[#[:space:]]*-?session.*pam_elogind\.so' "${ROOTFS}/etc/pam.d/base-session"; then
+        sed -i -E 's/^[#[:space:]]*(-?session[[:space:]]+.*pam_elogind\.so)/\1/' "${ROOTFS}/etc/pam.d/base-session"
+    else
+        printf '\n-session optional pam_elogind.so\n' >> "${ROOTFS}/etc/pam.d/base-session"
+    fi
+else
+    die "Missing /etc/pam.d/base-session after installing linux-pam"
+fi
+
+cat > "${ROOTFS}/etc/environment" <<'EOF'
+RUST_MIN_STACK=8388608
+MESA_SHADER_CACHE_MAX_SIZE=2G
+MOZ_ENABLE_WAYLAND=1
+ELECTRON_OZONE_PLATFORM_HINT=auto
+EOF
+chmod 0644 "${ROOTFS}/etc/environment"
+
+mkdir -p "${ROOTFS}/etc/profile.d"
+cat > "${ROOTFS}/etc/profile.d/99-eon-env.sh" <<'EOF'
+# Eon OS global runtime defaults for musl/Wayland/GPU shader caching.
+export RUST_MIN_STACK=8388608
+export MESA_SHADER_CACHE_MAX_SIZE=2G
+export MOZ_ENABLE_WAYLAND=1
+export ELECTRON_OZONE_PLATFORM_HINT=auto
+EOF
+chmod 0644 "${ROOTFS}/etc/profile.d/99-eon-env.sh"
+
+# ---------------------------------------------------------------------------
+# 3. Performance, ZRAM, Sysctl, I/O Schedulers & Hardened Security
+# ---------------------------------------------------------------------------
+step "01.3: Applying performance tuning, ZRAM (zstd), I/O schedulers, and security hardening"
+
+if [ -f "${ROOTFS}/etc/rc.conf" ]; then
+    sed -i -E 's/^[#[:space:]]*rc_parallel=.*/rc_parallel="YES"/' "${ROOTFS}/etc/rc.conf"
+    sed -i -E 's/^[#[:space:]]*rc_verbose=.*/rc_verbose="no"/' "${ROOTFS}/etc/rc.conf"
+    grep -q '^rc_parallel=' "${ROOTFS}/etc/rc.conf" || printf '\nrc_parallel="YES"\n' >> "${ROOTFS}/etc/rc.conf"
+    grep -q '^rc_verbose=' "${ROOTFS}/etc/rc.conf" || printf 'rc_verbose="no"\n' >> "${ROOTFS}/etc/rc.conf"
+else
+    cat > "${ROOTFS}/etc/rc.conf" <<'EOF'
+rc_parallel="YES"
+rc_verbose="no"
+EOF
+fi
+
+mkdir -p "${ROOTFS}/etc/conf.d"
+cat > "${ROOTFS}/etc/conf.d/gdm" <<'EOF'
+# Prevent parallel OpenRC boot from racing GDM ahead of D-Bus, elogind, and udev.
+rc_need="dbus elogind udev"
+EOF
+chmod 0644 "${ROOTFS}/etc/conf.d/gdm"
+
+cat > "${ROOTFS}/etc/conf.d/zram-init" <<'EOF'
+# Eon OS ZRAM swap configuration (zstd at 100% of physical RAM)
+load_on_start=yes
+unload_on_stop=yes
+num_devices=1
+
+type0=swap
+algo0=zstd
+flag0=100
+size0=$(awk '/MemTotal:/ {printf "%d", $2/1024}' /proc/meminfo)
+EOF
+chmod 0644 "${ROOTFS}/etc/conf.d/zram-init"
+
+mkdir -p "${ROOTFS}/etc/sysctl.d"
+cat > "${ROOTFS}/etc/sysctl.d/99-eon-performance.conf" <<'EOF'
+# Eon OS responsiveness & ZRAM memory management tuning
+vm.swappiness=180
+vm.page-cluster=0
+vm.vfs_cache_pressure=50
+vm.dirty_background_ratio=5
+EOF
+chmod 0644 "${ROOTFS}/etc/sysctl.d/99-eon-performance.conf"
+
+cat > "${ROOTFS}/etc/sysctl.d/99-eon-security.conf" <<'EOF'
+# Eon OS kernel and network hardening
+kernel.kptr_restrict=2
+kernel.dmesg_restrict=1
+kernel.unprivileged_bpf_disabled=1
+net.ipv4.conf.all.rp_filter=1
+net.ipv4.icmp_echo_ignore_broadcasts=1
+EOF
+chmod 0644 "${ROOTFS}/etc/sysctl.d/99-eon-security.conf"
+
+mkdir -p "${ROOTFS}/etc/udev/rules.d"
+cat > "${ROOTFS}/etc/udev/rules.d/60-ioschedulers.rules" <<'EOF'
+# Set zero-overhead 'none' scheduler for NVMe and 'mq-deadline' for SATA/MMC storage.
+ACTION=="add|change", KERNEL=="nvme[0-9]*n[0-9]*", ATTR{queue/scheduler}="none"
+ACTION=="add|change", KERNEL=="sd[a-z]*|mmcblk[0-9]*", ATTR{queue/scheduler}="mq-deadline"
+EOF
+chmod 0644 "${ROOTFS}/etc/udev/rules.d/60-ioschedulers.rules"
+
+cat > "${ROOTFS}/etc/fstab" <<'EOF'
+# <fs>      <mountpoint>  <type>  <opts>                                   <dump> <pass>
+tmpfs       /tmp          tmpfs   defaults,noexec,nosuid,nodev,mode=1777   0      0
+tmpfs       /dev/shm      tmpfs   defaults,noexec,nosuid,nodev,mode=1777   0      0
+EOF
+chmod 0644 "${ROOTFS}/etc/fstab"
+
+# ---------------------------------------------------------------------------
+# 4. User & Privilege Configuration (eon + doas)
+# ---------------------------------------------------------------------------
+step "01.4: Configuring user 'eon', groups, and doas privileges"
+
+for grp in wheel users netdev video audio input plugdev; do
+    chroot_exec sh -c "getent group '${grp}' >/dev/null || addgroup '${grp}'"
+done
+
+if ! chroot_exec id -u eon >/dev/null 2>&1; then
+    chroot_exec useradd -m -s /bin/bash -G wheel,users,netdev,video,audio,input,plugdev -c "Eon OS User" eon
+else
+    chroot_exec usermod -s /bin/bash -a -G wheel,users,netdev,video,audio,input,plugdev eon
+fi
+
+printf 'eon:%s\nroot:%s\n' "$EON_USER_PASS" "$EON_ROOT_PASS" | chroot_exec chpasswd
+
+mkdir -p "${ROOTFS}/etc/doas.d"
+cat > "${ROOTFS}/etc/doas.d/doas.conf" <<'EOF'
+permit persist :wheel
+EOF
+chmod 0400 "${ROOTFS}/etc/doas.d/doas.conf"
+chroot_exec doas -C /etc/doas.d/doas.conf
+
+# ---------------------------------------------------------------------------
+# 5. Bootloader (Limine) & Silent Boot Splash (Plymouth)
+# ---------------------------------------------------------------------------
+step "01.5: Configuring Limine bootloader and custom Plymouth splash"
+
+mkdir -p "${ROOTFS}/boot/limine"
+cat > "${ROOTFS}/boot/limine/limine.conf" <<'EOF'
+timeout: 0
+quiet: yes
+
+/Eon OS
+    protocol: linux
+    path: boot():/boot/vmlinuz-lts
+    module_path: boot():/boot/initramfs-lts
+    cmdline: quiet splash plymouth.ignore-udev plymouth.use-simpledrm loglevel=3 rd.udev.log_level=3 vt.global_cursor_default=0 nowatchdog
+EOF
+chmod 0644 "${ROOTFS}/boot/limine/limine.conf"
+
+PLYMOUTH_THEME_DIR="${ROOTFS}/usr/share/plymouth/themes/eon"
+mkdir -p "$PLYMOUTH_THEME_DIR" "${ROOTFS}/etc/plymouth"
+install -m 0644 "${PROJECT_DIR}/Logo.png" "${PLYMOUTH_THEME_DIR}/logo.png"
+
+cat > "${PLYMOUTH_THEME_DIR}/eon.plymouth" <<'EOF'
+[Plymouth Theme]
+Name=Eon OS
+Description=Eon OS silent boot splash
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/eon
+ScriptFile=/usr/share/plymouth/themes/eon/eon.script
+EOF
+chmod 0644 "${PLYMOUTH_THEME_DIR}/eon.plymouth"
+
+cat > "${PLYMOUTH_THEME_DIR}/eon.script" <<'EOF'
+Window.SetBackgroundTopColor(0.0, 0.0, 0.0);
+Window.SetBackgroundBottomColor(0.0, 0.0, 0.0);
+
+logo.raw = Image("logo.png");
+screen_w = Window.GetWidth();
+screen_h = Window.GetHeight();
+raw_w = logo.raw.GetWidth();
+raw_h = logo.raw.GetHeight();
+
+# Logo.png is a full-screen 1863x1080 black canvas with centered logo; scale proportionally to fit screen.
+scale_w = screen_w / raw_w;
+scale_h = screen_h / raw_h;
+if (scale_w < scale_h)
+    scale = scale_w;
+else
+    scale = scale_h;
+
+logo.img = logo.raw.Scale(raw_w * scale, raw_h * scale);
+
+logo.sprite = Sprite(logo.img);
+logo.sprite.SetX(Window.GetX() + (screen_w - logo.img.GetWidth()) / 2);
+logo.sprite.SetY(Window.GetY() + (screen_h - logo.img.GetHeight()) / 2);
+logo.sprite.SetZ(100);
+logo.sprite.SetOpacity(1);
+EOF
+chmod 0644 "${PLYMOUTH_THEME_DIR}/eon.script"
+
+cat > "${ROOTFS}/etc/plymouth/plymouthd.conf" <<'EOF'
+[Daemon]
+Theme=eon
+ShowDelay=0
+DeviceTimeout=2
+EOF
+chmod 0644 "${ROOTFS}/etc/plymouth/plymouthd.conf"
+
+chroot_exec plymouth-set-default-theme eon
+
+# OpenRC service wrappers for Plymouth (since Alpine provides plymouth-openrc-plugin).
+mkdir -p "${ROOTFS}/etc/init.d"
+cat > "${ROOTFS}/etc/init.d/plymouth" <<'EOF'
+#!/sbin/openrc-run
+
+name="plymouth"
+description="Plymouth graphical boot splash"
+
+depend() {
+    after udev-settle
+    before modules
+}
+
+start() {
+    ebegin "Starting Plymouth boot splash"
+    mkdir -p /run/plymouth
+    if /usr/bin/plymouth --ping 2>/dev/null; then
+        /usr/bin/plymouth update-root-fs --read-write 2>/dev/null || true
+    elif grep -qw splash /proc/cmdline; then
+        /usr/sbin/plymouthd --mode=boot --pid-file=/run/plymouth/pid --attach-to-session 2>/dev/null || true
+        /usr/bin/plymouth show-splash 2>/dev/null || true
+    fi
+    eend 0
+}
+EOF
+chmod 0755 "${ROOTFS}/etc/init.d/plymouth"
+
+cat > "${ROOTFS}/etc/init.d/plymouth-quit" <<'EOF'
+#!/sbin/openrc-run
+
+name="plymouth-quit"
+description="Terminate Plymouth cleanly before display manager"
+
+depend() {
+    after localmount bootmisc dbus elogind
+    before gdm display-manager
+}
+
+start() {
+    ebegin "Stopping Plymouth boot splash"
+    if /usr/bin/plymouth --ping 2>/dev/null; then
+        /usr/bin/plymouth quit --retain-splash 2>/dev/null || true
+    fi
+    eend 0
+}
+EOF
+chmod 0755 "${ROOTFS}/etc/init.d/plymouth-quit"
+
+mkdir -p "${ROOTFS}/etc/mkinitfs/features.d"
+cat > "${ROOTFS}/etc/mkinitfs/features.d/overlay.modules" <<'EOF'
+kernel/fs/overlayfs
+EOF
+
+cat > "${ROOTFS}/etc/mkinitfs/features.d/plymouth.files" <<'EOF'
+/usr/sbin/plymouthd
+/usr/bin/plymouth
+/usr/lib/plymouth/script.so
+/usr/lib/plymouth/text.so
+/usr/lib/plymouth/details.so
+/usr/lib/plymouth/renderers/drm.so
+/usr/lib/plymouth/renderers/frame-buffer.so
+/etc/plymouth/plymouthd.conf
+/usr/share/plymouth/plymouthd.defaults
+/usr/share/plymouth/themes/eon
+/usr/share/plymouth/themes/text
+/usr/share/plymouth/themes/details
+EOF
+
+cat > "${ROOTFS}/etc/mkinitfs/mkinitfs.conf" <<'EOF'
+features="ata base cdrom kms mmc nvme overlay plymouth scsi squashfs usb vfat virtio"
+EOF
+
+KVER="$(detect_kernel_version "$ROOTFS")"
+log "Rebuilding initramfs for kernel ${KVER} with KMS and Plymouth"
+chroot_exec mkinitfs -C zstd "$KVER"
+
+# ---------------------------------------------------------------------------
+# 6. Conflict-Free Networking, Bluetooth & OpenRC Runlevels
+# ---------------------------------------------------------------------------
+step "01.6: Configuring NetworkManager, Bluetooth, and OpenRC runlevels"
+
+printf 'eon-os\n' > "${ROOTFS}/etc/hostname"
+cat > "${ROOTFS}/etc/hosts" <<'EOF'
+127.0.0.1   localhost eon-os
+::1         localhost eon-os ip6-localhost ip6-loopback
+EOF
+chmod 0644 "${ROOTFS}/etc/hostname" "${ROOTFS}/etc/hosts"
+
+mkdir -p "${ROOTFS}/etc/network"
+cat > "${ROOTFS}/etc/network/interfaces" <<'EOF'
+auto lo
+iface lo inet loopback
+EOF
+chmod 0644 "${ROOTFS}/etc/network/interfaces"
+
+mkdir -p "${ROOTFS}/etc/NetworkManager/conf.d"
+cat > "${ROOTFS}/etc/NetworkManager/conf.d/10-eon-network.conf" <<'EOF'
+[main]
+plugins=keyfile
+
+[ifupdown]
+managed=false
+EOF
+chmod 0644 "${ROOTFS}/etc/NetworkManager/conf.d/10-eon-network.conf"
+
+# Ensure legacy networking and standalone wpa_supplicant never conflict with NetworkManager.
+del_rc_service networking
+del_rc_service wpa_supplicant
+
+# sysinit
+add_rc_service devfs sysinit
+add_rc_service dmesg sysinit
+add_rc_service hwdrivers sysinit
+add_rc_service udev sysinit
+add_rc_service udev-trigger sysinit
+add_rc_service udev-settle sysinit
+add_rc_service plymouth sysinit
+
+# boot
+add_rc_service modules boot
+add_rc_service sysctl boot
+add_rc_service hostname boot
+add_rc_service bootmisc boot
+add_rc_service localmount boot
+add_rc_service seedrng boot
+add_rc_service zram-init boot
+add_rc_service udev-postmount boot
+
+# default
+add_rc_service dbus default
+add_rc_service elogind default
+add_rc_service polkit default
+add_rc_service networkmanager default
+add_rc_service bluetooth default
+add_rc_service plymouth-quit default
+if [ -x "${ROOTFS}/etc/init.d/upower" ]; then
+    add_rc_service upower default
+fi
+
+# shutdown
+add_rc_service mount-ro shutdown
+add_rc_service killprocs shutdown
+add_rc_service savecache shutdown
+
+# ---------------------------------------------------------------------------
+# 7. PipeWire + WirePlumber XDG Autostart (Non-systemd Session)
+# ---------------------------------------------------------------------------
+step "01.7: Configuring ordered PipeWire & WirePlumber XDG autostart"
+
+mkdir -p "${ROOTFS}/usr/libexec" "${ROOTFS}/etc/xdg/autostart"
+cat > "${ROOTFS}/usr/libexec/eon-pipewire-start" <<'EOF'
+#!/bin/sh
+# Ordered PipeWire + pipewire-pulse + WirePlumber startup for OpenRC sessions.
+
+set -eu
+
+if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
+    XDG_RUNTIME_DIR="/run/user/$(id -u)"
+    export XDG_RUNTIME_DIR
+fi
+mkdir -p "$XDG_RUNTIME_DIR"
+chmod 700 "$XDG_RUNTIME_DIR"
+
+if ! pgrep -u "$(id -u)" -x pipewire >/dev/null 2>&1; then
+    /usr/bin/pipewire >/dev/null 2>&1 &
+fi
+
+# Wait up to 3 seconds for the PipeWire socket before starting dependent daemons.
+i=0
+while [ ! -S "${XDG_RUNTIME_DIR}/pipewire-0" ] && [ "$i" -lt 30 ]; do
+    sleep 0.1
+    i=$((i + 1))
+done
+
+if ! pgrep -u "$(id -u)" -x pipewire-pulse >/dev/null 2>&1; then
+    /usr/bin/pipewire-pulse >/dev/null 2>&1 &
+fi
+
+if ! pgrep -u "$(id -u)" -x wireplumber >/dev/null 2>&1; then
+    /usr/bin/wireplumber >/dev/null 2>&1 &
+fi
+EOF
+chmod 0755 "${ROOTFS}/usr/libexec/eon-pipewire-start"
+
+cat > "${ROOTFS}/etc/xdg/autostart/eon-pipewire.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Eon PipeWire Audio Session
+Exec=/usr/libexec/eon-pipewire-start
+OnlyShowIn=GNOME;XFCE;KDE;LXQt;MATE;Cinnamon;
+X-GNOME-Autostart-Phase=Initialization
+X-GNOME-Autostart-enabled=true
+NoDisplay=true
+EOF
+chmod 0644 "${ROOTFS}/etc/xdg/autostart/eon-pipewire.desktop"
+
+# ---------------------------------------------------------------------------
+# 8. Flatpak, Bazaar App Store & Polkit Rules
+# ---------------------------------------------------------------------------
+step "01.8: Installing Flathub + Bazaar via dbus-run-session and configuring Polkit"
+
+chroot_exec dbus-run-session -- sh -ec '
+    flatpak remote-add --if-not-exists --system flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+    flatpak info --system io.github.kolunmi.Bazaar >/dev/null 2>&1 || \
+        flatpak install --system -y --noninteractive flathub io.github.kolunmi.Bazaar
+'
+
+mkdir -p "${ROOTFS}/etc/polkit-1/rules.d"
+cat > "${ROOTFS}/etc/polkit-1/rules.d/50-flatpak.rules" <<'EOF'
+/* Allow Eon OS desktop users to manage system-wide Flatpak apps via Bazaar without prompts. */
+polkit.addRule(function(action, subject) {
+    if (action.id.indexOf("org.freedesktop.Flatpak.") === 0 &&
+        subject.isInGroup("users")) {
+        return polkit.Result.YES;
+    }
+});
+EOF
+chmod 0644 "${ROOTFS}/etc/polkit-1/rules.d/50-flatpak.rules"
+
+cat > "${ROOTFS}/etc/polkit-1/rules.d/51-network-power.rules" <<'EOF'
+/* Allow Eon OS desktop users to manage Wi-Fi, Bluetooth, and power actions seamlessly. */
+polkit.addRule(function(action, subject) {
+    if ((subject.isInGroup("users") || subject.isInGroup("netdev")) && (
+        action.id.indexOf("org.freedesktop.NetworkManager.") === 0 ||
+        action.id.indexOf("org.freedesktop.login1.") === 0 ||
+        action.id.indexOf("org.freedesktop.upower.") === 0 ||
+        action.id.indexOf("org.bluez.") === 0 ||
+        action.id.indexOf("org.freedesktop.rfkill.") === 0
+    )) {
+        return polkit.Result.YES;
+    }
+});
+EOF
+chmod 0644 "${ROOTFS}/etc/polkit-1/rules.d/51-network-power.rules"
+
+# ---------------------------------------------------------------------------
+# 9. OS Branding, Fluent Icons & Inter Font
+# ---------------------------------------------------------------------------
+step "01.9: Applying Eon OS branding, Fluent icon theme, and font cache"
+
+mkdir -p "${ROOTFS}/usr/share/icons/hicolor/256x256/apps" "${ROOTFS}/usr/share/pixmaps"
+install -m 0644 "${PROJECT_DIR}/eon-os-logo.png" "${ROOTFS}/usr/share/icons/hicolor/256x256/apps/eon-os-logo.png"
+install -m 0644 "${PROJECT_DIR}/eon-os-logo.png" "${ROOTFS}/usr/share/pixmaps/eon-os-logo.png"
+install -m 0644 "${PROJECT_DIR}/ascii.png" "${ROOTFS}/usr/share/pixmaps/eon-ascii.png"
+
+chroot_exec gtk-update-icon-cache -f -t /usr/share/icons/hicolor
+
+rm -f "${ROOTFS}/etc/os-release"
+cat > "${ROOTFS}/etc/os-release" <<'EOF'
+NAME="Eon OS"
+PRETTY_NAME="Eon OS 1.0"
+ID=eon
+ID_LIKE=alpine
+VERSION_ID=1.0
+HOME_URL="https://github.com/Alkansius/EONos"
+LOGO=eon-os-logo
+EOF
+chmod 0644 "${ROOTFS}/etc/os-release"
+
+# Install Fluent icon theme from Alkansius/Fluent-icon-Eon-OS.git (requires GNU coreutils ln -sr / cp -rT)
+if [ -f "${ROOTFS}/usr/share/icons/Fluent/index.theme" ]; then
+    log "Fluent icon theme already installed; reusing existing /usr/share/icons/Fluent"
+else
+    rm -rf "${ROOTFS}/tmp/fluent-icon-src" "${ROOTFS}/usr/share/icons/Fluent"* "${ROOTFS}/usr/share/icons/.Fluent"*
+    chroot_exec apk add --no-cache --virtual .eon-fluent-deps coreutils
+    chroot_exec git clone --depth 1 "$FLUENT_ICON_REPO" /tmp/fluent-icon-src
+    chroot_exec sh -ec 'cd /tmp/fluent-icon-src && bash ./install.sh -d /usr/share/icons -n Fluent'
+    rm -rf "${ROOTFS}/tmp/fluent-icon-src"
+    chroot_exec apk del .eon-fluent-deps
+fi
+
+[ -f "${ROOTFS}/usr/share/icons/Fluent/index.theme" ] || die "Fluent icon theme failed to install into /usr/share/icons/Fluent"
+for icon_dir in "${ROOTFS}/usr/share/icons/Fluent"*; do
+    [ -f "${icon_dir}/index.theme" ] || continue
+    chroot_exec gtk-update-icon-cache -f -t "/usr/share/icons/$(basename "$icon_dir")"
+done
+chroot_exec fc-cache -f
+
+log "Stage 01 complete."
