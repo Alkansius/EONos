@@ -491,6 +491,8 @@ EOF
 
 cat > "${TARGET}/etc/mkinitfs/mkinitfs.conf" <<'EOF'
 features="ata base disk ext4 kms mmc nvme plymouth scsi usb vfat virtio"
+init="/usr/share/mkinitfs/initramfs-eon-disk"
+initfscomp="zstd"
 EOF
 
 KVER="$(basename "$(find "${TARGET}/lib/modules" -mindepth 1 -maxdepth 1 -type d | head -n1)")"

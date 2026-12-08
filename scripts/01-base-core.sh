@@ -579,7 +579,7 @@ if grep -qw 'eon\.verbose' /proc/cmdline 2>/dev/null; then
     exec /sbin/openrc "$@"
 fi
 mkdir -p /run 2>/dev/null || true
-if [ -w /run ]; then
+if ( : >> /run/openrc-boot.log ) 2>/dev/null; then
     exec /sbin/openrc "$@" >> /run/openrc-boot.log 2>&1
 fi
 exec /sbin/openrc "$@" >/dev/null 2>&1
