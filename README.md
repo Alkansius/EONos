@@ -7,7 +7,7 @@ Modular, consumer-oriented Linux Live ISO built on **Alpine Linux 3.25** (`musl`
 - `scripts/build.sh` — Master orchestrator (`--edition=gnome`, `--clean`, `--skip-iso`, `--iso-only`)
 - `scripts/lib/common.sh` — Shared chroot, mount, and helper utilities
 - `scripts/01-base-core.sh` — Base Alpine 3.25 system, Kernel 7.3, Mesa/Vulkan/VA-API, OpenRC + `elogind`, ZRAM (`zstd`), sysctl tuning, `doas`, Limine + Plymouth, NetworkManager, PipeWire, Flatpak (Flathub), OS branding, Fluent icons, Inter font, `fastfetch`
-- `scripts/02-edition-gnome.sh` — Minimal GNOME 51 desktop layer, GNOME Software (Flatpak-only, on-demand), daemon masking, system extensions, custom wallpapers, GDM branding
+- `scripts/02-edition-gnome.sh` — Minimal GNOME 51 desktop layer, daemon masking, system extensions, custom wallpapers, GDM branding
 - `scripts/03-build-iso.sh` — Custom SquashFS + OverlayFS `initramfs` and hybrid BIOS/UEFI ISO packaging via `xorriso` + Limine
 - `wallpapers/`, `Logo.png`, `eon-os-logo.png`, `ascii.png` — Custom branding and wallpaper assets
 

@@ -27,6 +27,10 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
 rescue_shell() {
     /usr/bin/plymouth quit 2>/dev/null || true
+    if [ "${UDEVD_RUNNING:-0}" -eq 1 ] && [ -x /bin/udevadm ]; then
+        /bin/udevadm control --exit 2>/dev/null || true
+    fi
+    printf '\033[?25h' > /dev/tty1 2>/dev/null || true
     echo ""
     echo "[eon-initramfs] ERROR: $*"
     echo "[eon-initramfs] Dropping to emergency shell."
@@ -54,12 +58,30 @@ mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /run
 # Default ISO label & boot flags (can be overridden via kernel cmdline)
 LABEL="EON_OS"
 SPLASH=0
+VERBOSE=0
 for arg in $(cat /proc/cmdline); do
     case "$arg" in
         eon.label=*) LABEL="${arg#eon.label=}" ;;
         splash)      SPLASH=1 ;;
+        eon.verbose) VERBOSE=1 ;;
     esac
 done
+
+if [ "$VERBOSE" -eq 1 ]; then
+    echo "4 4 1 7" > /proc/sys/kernel/printk 2>/dev/null || true
+fi
+
+# Start eudev before loading DRM/storage modules so Plymouth sees all GPU cards and hotplug events.
+UDEVD_RUNNING=0
+if [ -x /sbin/udevd ] && [ -x /bin/udevadm ]; then
+    [ -e /proc/sys/kernel/hotplug ] && echo "" > /proc/sys/kernel/hotplug 2>/dev/null || true
+    mkdir -p /run/udev
+    if /sbin/udevd --daemon --resolve-names=never 2>/dev/null; then
+        UDEVD_RUNNING=1
+        /bin/udevadm trigger --type=subsystems --action=add 2>/dev/null || true
+        /bin/udevadm trigger --type=devices --action=add 2>/dev/null || true
+    fi
+fi
 
 # Populate hardware & storage/DRM/overlay/squashfs modules (two cold-plug passes for nested buses)
 for _pass in 1 2; do
@@ -69,26 +91,32 @@ for mod in \
     loop squashfs overlay isofs vfat fat nls_cp437 nls_iso8859-1 \
     cdrom sr_mod sd_mod usb_storage uas xhci_hcd ehci_hcd uhci_hcd ohci_hcd \
     ahci libahci nvme mmc_block virtio_pci virtio_blk virtio_scsi \
-    simpledrm i915 amdgpu radeon nouveau virtio_gpu bochs qxl; do
+    simpledrm i915 xe amdgpu radeon nouveau virtio_gpu vmwgfx vboxvideo bochs qxl; do
     modprobe -q "$mod" 2>/dev/null || true
 done
 
-if [ -x /sbin/mdev ]; then
+if [ "$UDEVD_RUNNING" -eq 1 ]; then
+    /bin/udevadm trigger --subsystem-match=drm --subsystem-match=graphics --subsystem-match=input --action=add 2>/dev/null || true
+    /bin/udevadm settle --timeout=5 2>/dev/null || true
+elif [ -x /sbin/mdev ]; then
     echo /sbin/mdev > /proc/sys/kernel/hotplug 2>/dev/null || true
     mdev -s 2>/dev/null || true
 fi
 
 # Start Plymouth early if splash was requested
 PLYMOUTH_ACTIVE=0
-if [ "$SPLASH" -eq 1 ] && [ -x /usr/sbin/plymouthd ]; then
+if [ "$SPLASH" -eq 1 ] && [ "$VERBOSE" -eq 0 ] && [ -x /usr/sbin/plymouthd ]; then
     i=0
-    while [ ! -e /dev/dri/card0 ] && [ ! -e /dev/fb0 ] && [ "$i" -lt 15 ]; do
+    while ! ls /dev/dri/card* >/dev/null 2>&1 && [ ! -e /dev/fb0 ] && [ "$i" -lt 20 ]; do
         sleep 0.1
-        mdev -s 2>/dev/null || true
+        [ "$UDEVD_RUNNING" -eq 0 ] && mdev -s 2>/dev/null || true
         i=$((i + 1))
     done
+    if [ "$UDEVD_RUNNING" -eq 1 ]; then
+        /bin/udevadm settle --timeout=3 2>/dev/null || true
+    fi
     mkdir -p /run/plymouth
-    if /usr/sbin/plymouthd --mode=boot --pid-file=/run/plymouth/pid --attach-to-session 2>/dev/null; then
+    if /usr/sbin/plymouthd --mode=boot --pid-file=/run/plymouth/pid --attach-to-session --ignore-serial-consoles --no-boot-log 2>/dev/null; then
         /usr/bin/plymouth show-splash 2>/dev/null || true
         PLYMOUTH_ACTIVE=1
     fi
@@ -111,7 +139,11 @@ while [ -z "$BOOT_DEV" ] && [ "$tries" -lt 30 ]; do
     fi
     if [ -z "$BOOT_DEV" ]; then
         sleep 0.5
-        mdev -s 2>/dev/null || true
+        if [ "$UDEVD_RUNNING" -eq 1 ]; then
+            /bin/udevadm settle --timeout=1 2>/dev/null || true
+        else
+            mdev -s 2>/dev/null || true
+        fi
         tries=$((tries + 1))
     fi
 done
@@ -130,6 +162,11 @@ mkdir -p /mnt/rw/upper /mnt/rw/work
 
 mount -t overlay -o "lowerdir=/mnt/ro,upperdir=/mnt/rw/upper,workdir=/mnt/rw/work" overlay /sysroot \
     || rescue_shell "Failed to mount root overlayfs at /sysroot."
+
+if [ "$UDEVD_RUNNING" -eq 1 ]; then
+    /bin/udevadm control --exit 2>/dev/null || true
+    UDEVD_RUNNING=0
+fi
 
 mkdir -p /sysroot/proc /sysroot/sys /sysroot/dev /sysroot/run /run/eon-live/ro
 mount --move /mnt/ro /run/eon-live/ro 2>/dev/null || true

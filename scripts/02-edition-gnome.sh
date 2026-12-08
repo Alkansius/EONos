@@ -31,18 +31,23 @@ chroot_exec apk add --no-cache \
     gvfs-smb \
     gnome-clocks \
     gnome-calculator \
-    gnome-software \
-    gnome-software-plugin-flatpak \
     nautilus \
     papers \
     resources \
     gnome-console
 
+# Remove GNOME Software if it was installed in an earlier rootfs build.
+for old_pkg in gnome-software-plugin-flatpak gnome-software; do
+    if chroot_exec apk info -e "$old_pkg" >/dev/null 2>&1; then
+        chroot_exec apk del "$old_pkg"
+    fi
+done
+
 # Enforce strict minimalism: fail if any excluded browser, metapackage, or bloat app is present.
 FORBIDDEN_PKGS=(
     chromium firefox epiphany
     gnome gnome-apps-extra
-    gnome-font-viewer gnome-characters
+    gnome-software gnome-font-viewer gnome-characters
     totem showtime gnome-music decibels rhythmbox
     loupe eog gnome-text-editor
     gnome-calendar gnome-contacts gnome-maps gnome-weather geary
@@ -135,8 +140,9 @@ if [ -d "$DBUS_SVC_DIR" ]; then
     shopt -u nullglob
 fi
 
+rm -f "${ROOTFS}/etc/xdg/autostart/org.gnome.Software.desktop"
+
 MASKED_AUTOSTART=(
-    "org.gnome.Software.desktop"
     "localsearch-3.desktop"
     "tracker-miner-fs-3.desktop"
     "org.gnome.Evolution-alarm-notify.desktop"
@@ -210,6 +216,10 @@ enable-sound-alerts=false
 show-in-lock-screen=false
 EOF
 chmod 0644 "${ROOTFS}/etc/dconf/db/local.d/00-eon-gnome"
+
+if [ -f "${PROJECT_DIR}/config/dconf/02-eon-dash-to-panel" ]; then
+    install -m 0644 "${PROJECT_DIR}/config/dconf/02-eon-dash-to-panel" "${ROOTFS}/etc/dconf/db/local.d/02-eon-dash-to-panel"
+fi
 
 # ---------------------------------------------------------------------------
 # 5. Install System-Wide GNOME Shell Extensions
@@ -376,13 +386,6 @@ disable-external=true
 [org.gnome.login-screen]
 logo='/usr/share/pixmaps/eon-gdm-logo.png'
 fallback-logo='/usr/share/pixmaps/eon-gdm-logo.png'
-
-[org.gnome.software]
-download-updates=false
-download-updates-notify=false
-first-run=false
-install-bundles-system-wide=true
-packaging-format-preference=['flatpak']
 EOF
 chmod 0644 "${ROOTFS}/usr/share/glib-2.0/schemas/99-eon-os.gschema.override"
 

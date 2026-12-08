@@ -314,8 +314,8 @@ quiet: yes
 /Eon OS
     protocol: linux
     path: boot():/boot/vmlinuz-lts
-    module_path: boot():/boot/initramfs-lts
-    cmdline: quiet splash loglevel=0 udev.log_level=0 rd.udev.log_level=0 vt.global_cursor_default=0 console=tty3 plymouth.ignore-udev plymouth.use-simpledrm nowatchdog
+    module_path: boot():/initramfs-lts
+    cmdline: quiet splash loglevel=0 udev.log_level=0 rd.udev.log_level=0 vt.global_cursor_default=0 plymouth.use-simpledrm plymouth.ignore-serial-consoles nowatchdog
 EOF
 chmod 0644 "${ROOTFS}/boot/limine/limine.conf"
 
@@ -340,26 +340,69 @@ Window.SetBackgroundTopColor(0.0, 0.0, 0.0);
 Window.SetBackgroundBottomColor(0.0, 0.0, 0.0);
 
 logo.raw = Image("logo.png");
-screen_w = Window.GetWidth();
-screen_h = Window.GetHeight();
 raw_w = logo.raw.GetWidth();
 raw_h = logo.raw.GetHeight();
-
-# Logo.png is a full-screen 1863x1080 black canvas with centered logo; scale proportionally to fit screen.
-scale_w = screen_w / raw_w;
-scale_h = screen_h / raw_h;
-if (scale_w < scale_h)
-    scale = scale_w;
-else
-    scale = scale_h;
-
-logo.img = logo.raw.Scale(raw_w * scale, raw_h * scale);
-
-logo.sprite = Sprite(logo.img);
-logo.sprite.SetX(Window.GetX() + (screen_w - logo.img.GetWidth()) / 2);
-logo.sprite.SetY(Window.GetY() + (screen_h - logo.img.GetHeight()) / 2);
+logo.sprite = Sprite();
 logo.sprite.SetZ(100);
 logo.sprite.SetOpacity(1);
+
+last_w = -1;
+last_h = -1;
+last_x = -1;
+last_y = -1;
+
+fun layout_logo()
+{
+    cur_w = Window.GetWidth();
+    cur_h = Window.GetHeight();
+    cur_x = Window.GetX();
+    cur_y = Window.GetY();
+
+    if (cur_w <= 0 || cur_h <= 0 || raw_w <= 0 || raw_h <= 0)
+        return;
+
+    if (cur_w != last_w || cur_h != last_h || cur_x != last_x || cur_y != last_y)
+    {
+        # Logo.png is a full-screen 1863x1080 black canvas with centered logo; scale proportionally to fit.
+        scale_w = cur_w / raw_w;
+        scale_h = cur_h / raw_h;
+        if (scale_w < scale_h)
+            scale = scale_w;
+        else
+            scale = scale_h;
+
+        target_w = Math.Int(raw_w * scale);
+        target_h = Math.Int(raw_h * scale);
+        if (target_w < 1) target_w = 1;
+        if (target_h < 1) target_h = 1;
+
+        logo.img = logo.raw.Scale(target_w, target_h);
+        logo.sprite.SetImage(logo.img);
+        logo.sprite.SetX(cur_x + Math.Int((cur_w - logo.img.GetWidth()) / 2));
+        logo.sprite.SetY(cur_y + Math.Int((cur_h - logo.img.GetHeight()) / 2));
+        logo.sprite.SetZ(100);
+        logo.sprite.SetOpacity(1);
+
+        last_w = cur_w;
+        last_h = cur_h;
+        last_x = cur_x;
+        last_y = cur_y;
+    }
+}
+
+layout_logo();
+
+fun refresh_callback()
+{
+    layout_logo();
+}
+Plymouth.SetRefreshFunction(refresh_callback);
+
+fun quit_callback()
+{
+    logo.sprite.SetOpacity(1);
+}
+Plymouth.SetQuitFunction(quit_callback);
 EOF
 chmod 0644 "${PLYMOUTH_THEME_DIR}/eon.script"
 
@@ -367,7 +410,8 @@ cat > "${ROOTFS}/etc/plymouth/plymouthd.conf" <<'EOF'
 [Daemon]
 Theme=eon
 ShowDelay=0
-DeviceTimeout=2
+DeviceTimeout=5
+UseSimpledrm=true
 EOF
 chmod 0644 "${ROOTFS}/etc/plymouth/plymouthd.conf"
 
@@ -392,7 +436,7 @@ start() {
     if /usr/bin/plymouth --ping 2>/dev/null; then
         /usr/bin/plymouth update-root-fs --read-write 2>/dev/null || true
     elif grep -qw splash /proc/cmdline; then
-        /usr/sbin/plymouthd --mode=boot --pid-file=/run/plymouth/pid --attach-to-session 2>/dev/null || true
+        /usr/sbin/plymouthd --mode=boot --pid-file=/run/plymouth/pid --attach-to-session --ignore-serial-consoles --no-boot-log 2>/dev/null || true
         /usr/bin/plymouth show-splash 2>/dev/null || true
     fi
     eend 0
@@ -429,6 +473,7 @@ EOF
 cat > "${ROOTFS}/etc/mkinitfs/features.d/plymouth.files" <<'EOF'
 /usr/sbin/plymouthd
 /usr/bin/plymouth
+/usr/libexec/plymouth/plymouthd-fd-escrow
 /usr/lib/plymouth/script.so
 /usr/lib/plymouth/text.so
 /usr/lib/plymouth/details.so
@@ -439,6 +484,14 @@ cat > "${ROOTFS}/etc/mkinitfs/features.d/plymouth.files" <<'EOF'
 /usr/share/plymouth/themes/eon
 /usr/share/plymouth/themes/text
 /usr/share/plymouth/themes/details
+/sbin/udevd
+/bin/udevadm
+/etc/udev/udev.conf
+/usr/lib/udev/rules.d/50-udev-default.rules
+/usr/lib/udev/rules.d/60-drm.rules
+/usr/lib/udev/rules.d/60-input-id.rules
+/usr/lib/udev/rules.d/71-seat.rules
+/usr/lib/udev/rules.d/80-drivers.rules
 EOF
 
 cat > "${ROOTFS}/etc/mkinitfs/mkinitfs.conf" <<'EOF'
@@ -626,7 +679,7 @@ chroot_exec dbus-run-session -- sh -ec '
 
 mkdir -p "${ROOTFS}/etc/polkit-1/rules.d"
 cat > "${ROOTFS}/etc/polkit-1/rules.d/50-flatpak.rules" <<'EOF'
-/* Allow Eon OS desktop users to manage system-wide Flatpak apps via GNOME Software without prompts. */
+/* Allow Eon OS desktop users to manage system-wide Flatpak apps without prompts. */
 polkit.addRule(function(action, subject) {
     if (action.id.indexOf("org.freedesktop.Flatpak.") === 0 &&
         subject.isInGroup("users")) {
