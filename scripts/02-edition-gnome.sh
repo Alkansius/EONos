@@ -216,11 +216,18 @@ enable=false
 show-banners=false
 enable-sound-alerts=false
 show-in-lock-screen=false
-
-[org/gnome/gnome-session]
-logout-prompt=false
 EOF
 chmod 0644 "${ROOTFS}/etc/dconf/db/local.d/00-eon-gnome"
+
+cat > "${ROOTFS}/etc/dconf/db/local.d/00-eon-session" <<'EOF'
+# Disable session logout/shutdown confirmation prompt for all users.
+# Note: GNOME 51 org.gnome.SessionManager has no dconf key to ignore app bus inhibitors;
+# system inhibitor timeouts and process teardown are enforced in /etc/elogind/logind.conf.
+[org/gnome/gnome-session]
+logout-prompt=false
+auto-save-session=false
+EOF
+chmod 0644 "${ROOTFS}/etc/dconf/db/local.d/00-eon-session"
 
 cat > "${ROOTFS}/etc/dconf/db/local.d/locks/00-eon-session" <<'EOF'
 /org/gnome/gnome-session/logout-prompt
