@@ -13,6 +13,7 @@ require_root "$@"
 EON_USER_PASS="${EON_USER_PASS:-eon}"
 EON_ROOT_PASS="${EON_ROOT_PASS:-eon}"
 FLUENT_ICON_REPO="${FLUENT_ICON_REPO:-https://github.com/Alkansius/Fluent-icon-Eon-OS.git}"
+ONEUI_ICON_REPO="${ONEUI_ICON_REPO:-https://github.com/mjkim0727/OneUI4-Icons.git}"
 
 add_rc_service() {
     local svc="$1"
@@ -939,6 +940,32 @@ for icon_dir in "${ROOTFS}/usr/share/icons/Fluent"*; do
     [ -f "${icon_dir}/index.theme" ] || continue
     chroot_exec gtk-update-icon-cache -f -t "/usr/share/icons/$(basename "$icon_dir")"
 done
+
+# Install OneUI4-Icons (OneUI, OneUI-dark, OneUI-light) alongside Fluent so users can switch themes.
+if [ -f "${ROOTFS}/usr/share/icons/OneUI/index.theme" ] && \
+   [ -f "${ROOTFS}/usr/share/icons/OneUI-dark/index.theme" ] && \
+   [ -f "${ROOTFS}/usr/share/icons/OneUI-light/index.theme" ]; then
+    log "OneUI4-Icons themes already installed; reusing existing /usr/share/icons/OneUI*"
+else
+    rm -rf "${ROOTFS}/tmp/oneui4-icon-src" \
+        "${ROOTFS}/usr/share/icons/OneUI" \
+        "${ROOTFS}/usr/share/icons/OneUI-dark" \
+        "${ROOTFS}/usr/share/icons/OneUI-light"
+    chroot_exec git clone --depth 1 "$ONEUI_ICON_REPO" /tmp/oneui4-icon-src
+    for theme_dir in OneUI OneUI-dark OneUI-light; do
+        [ -d "${ROOTFS}/tmp/oneui4-icon-src/${theme_dir}" ] || die "Missing '${theme_dir}' in OneUI4-Icons repo"
+        cp -a "${ROOTFS}/tmp/oneui4-icon-src/${theme_dir}" "${ROOTFS}/usr/share/icons/${theme_dir}"
+        sed -i 's/\r$//' "${ROOTFS}/usr/share/icons/${theme_dir}/index.theme"
+        chmod -R a+rX "${ROOTFS}/usr/share/icons/${theme_dir}"
+    done
+    rm -rf "${ROOTFS}/tmp/oneui4-icon-src"
+fi
+
+for theme_dir in OneUI OneUI-dark OneUI-light; do
+    [ -f "${ROOTFS}/usr/share/icons/${theme_dir}/index.theme" ] || die "OneUI4-Icons theme failed to install into /usr/share/icons/${theme_dir}"
+    chroot_exec gtk-update-icon-cache -f -t "/usr/share/icons/${theme_dir}"
+done
+
 chroot_exec fc-cache -f
 
 log "Stage 01 complete."

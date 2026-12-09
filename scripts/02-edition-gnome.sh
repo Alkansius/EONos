@@ -34,7 +34,8 @@ chroot_exec apk add --no-cache \
     nautilus \
     papers \
     resources \
-    gnome-console
+    gnome-console \
+    gnome-tweaks
 
 # Remove GNOME Software if it was installed in an earlier rootfs build.
 for old_pkg in gnome-software-plugin-flatpak gnome-software; do
