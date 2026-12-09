@@ -116,168 +116,93 @@
       </div>
     </section>
 
-    <!-- Interactive Desktop Preview -->
+    <!-- Real Hardware Gallery Showcase -->
     <section class="desktop-section" id="desktop">
       <div class="container">
         <div class="section-header reveal">
-          <span class="section-kicker" data-i18n="desk_kicker">Живий перегляд інтерфейсу</span>
-          <h2 class="section-title" data-i18n="desk_title">Фірмовий стиль Eon OS One</h2>
+          <span class="section-kicker" data-i18n="desk_kicker">Живі фото з реального заліза</span>
+          <h2 class="section-title" data-i18n="desk_title">Eon OS One у реальній роботі</h2>
           <p class="section-desc" data-i18n="desk_desc">
-            Прозора вертикальна панель зліва через Dash to Panel, матове скло Blur my Shell (opacity 180), графічний GTK4-інсталятор та вибір між Fluent і One UI 4.
+            Жодних штучних макетів — реальні знімки з ноутбуків на базі AMD Ryzen та Intel: 809 МБ RAM у GNOME 51.2, фірмовий GTK4-інсталятор та напівпрозорий інтерфейс Blur my Shell.
           </p>
         </div>
 
-        <div class="desktop-stage reveal">
-          <div class="desktop-wallpaper">
-            <!-- Left Transparent Dash-to-Panel Dock -->
-            <aside class="eon-dock" aria-label="Eon OS Left Panel">
-              <div class="dock-top">
-                <span class="dock-clock">12:00</span>
-                <div class="dock-status-icons" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="16" height="10" rx="2"/><line x1="22" y1="11" x2="22" y2="13"/></svg>
-                </div>
-              </div>
+        <div class="hardware-stage reveal">
+          <div class="stage-backlight" aria-hidden="true"></div>
+          <div class="stage-viewport">
+            <img
+              id="stagePhoto"
+              src="assets/shot-desktop.jpg"
+              alt="Eon OS One 1.0 on HP EliteBook"
+              class="stage-photo"
+              width="960"
+              height="600"
+            />
 
-              <div class="dock-bottom">
-                <button type="button" class="dock-app active" data-tab-jump="terminal" title="Console">
-                  <span class="dock-indicator"></span>
-                  <span class="dock-icon dock-icon-term">&gt;_</span>
-                </button>
-                <button type="button" class="dock-app" data-tab-jump="installer" title="Eon Installer">
-                  <img src="assets/Logo.svg" alt="" width="24" height="24" />
-                </button>
-                <button type="button" class="dock-app" data-tab-jump="about" title="Settings">
-                  <span class="dock-icon dock-icon-settings">
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1Z"/></svg>
-                  </span>
-                </button>
-                <button type="button" class="dock-app" data-tab-jump="themes" title="App Grid">
-                  <span class="dock-grid-icon" aria-hidden="true">
-                    <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
-                  </span>
-                </button>
-              </div>
-            </aside>
+            <button type="button" class="stage-nav-btn stage-prev" id="prevShot" aria-label="Попередній знімок">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 18 9 12 15 6"></polyline>
+              </svg>
+            </button>
 
-            <!-- Frosted Blur-my-Shell Floating Window -->
-            <div class="glass-window">
-              <div class="window-header">
-                <div class="window-tabs" role="tablist" aria-label="Desktop views">
-                  <button type="button" class="win-tab active" role="tab" aria-selected="true" data-preview="terminal" data-i18n="tab_term">Terminal · fastfetch</button>
-                  <button type="button" class="win-tab" role="tab" aria-selected="false" data-preview="installer" data-i18n="tab_installer">Інсталятор · GTK4</button>
-                  <button type="button" class="win-tab" role="tab" aria-selected="false" data-preview="about" data-i18n="tab_about">Про систему</button>
-                  <button type="button" class="win-tab" role="tab" aria-selected="false" data-preview="themes" data-i18n="tab_themes">Теми іконок</button>
-                </div>
-                <span class="win-close" aria-hidden="true">×</span>
-              </div>
+            <button type="button" class="stage-nav-btn stage-next" id="nextShot" aria-label="Наступний знімок">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6"></polyline>
+              </svg>
+            </button>
 
-              <div class="window-body">
-                <!-- Panel 1: Terminal fastfetch -->
-                <div class="preview-pane active" data-pane="terminal">
-                  <div class="terminal-wrap">
-                    <div class="terminal-prompt"><span>eon@eon-os</span>:<span class="t-tilde">~</span>$ fastfetch</div>
-                    <div class="fastfetch-grid">
-                      <pre class="eon-ascii" aria-label="Eon OS ASCII logo">███████╗ ██████╗ ███╗   ██╗
-██╔════╝██╔═══██╗████╗  ██║
-█████╗  ██║   ██║██╔██╗ ██║
-██╔══╝  ██║   ██║██║╚██╗██║
-███████╗╚██████╔╝██║ ╚████║
-╚══════╝ ╚═════╝ ╚═╝  ╚═══╝
- ██████╗ ███████╗
-██╔═══██╗██╔════╝
-██║   ██║███████╗
-██║   ██║╚════██║
-╚██████╔╝███████║
- ╚═════╝ ╚══════╝</pre>
-                      <div class="fastfetch-info">
-                        <div class="ff-head">eon@eon-os</div>
-                        <div class="ff-sep">--------------------</div>
-                        <div><b>OS</b>: Eon OS One 1.0 x86_64</div>
-                        <div><b>Base</b>: Alpine Linux 3.25 (musl)</div>
-                        <div><b>Kernel</b>: Linux 7.3 LTS</div>
-                        <div><b>Init</b>: OpenRC (rc_parallel) + elogind</div>
-                        <div><b>Boot</b>: Limine BIOS/UEFI + Plymouth</div>
-                        <div><b>DE</b>: GNOME 51 (Wayland)</div>
-                        <div><b>ShellExt</b>: Dash to Panel · Blur my Shell</div>
-                        <div><b>Audio</b>: PipeWire + WirePlumber</div>
-                        <div><b>GPU</b>: Mesa · Vulkan · VA-API (AMD/Intel)</div>
-                        <div><b>Memory</b>: ZRAM (zstd) · 100% RAM</div>
-                        <div><b>Apps</b>: Flatpak (Flathub) · GNOME Tweaks</div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Panel 2: Graphical Installer -->
-                <div class="preview-pane" data-pane="installer" hidden>
-                  <div class="installer-mock">
-                    <div class="inst-steps">
-                      <span class="step-pill active" data-i18n="inst_s1">1. Вітання</span>
-                      <span class="step-pill" data-i18n="inst_s2">2. Регіон</span>
-                      <span class="step-pill" data-i18n="inst_s3">3. Диск</span>
-                      <span class="step-pill" data-i18n="inst_s4">4. Профіль</span>
-                      <span class="step-pill" data-i18n="inst_s5">5. Інсталяція</span>
-                    </div>
-                    <img src="assets/Logo.svg" alt="Eon OS" class="inst-logo" width="64" height="64" />
-                    <h3 class="inst-title" data-i18n="inst_welcome">Вітаємо в Eon OS 1.0</h3>
-                    <p class="inst-sub" data-i18n="inst_sub">GTK4 + Libadwaita інсталятор: 15 європейських і євразійських локалей, автоматична розмітка GPT (BIOS + FAT32 ESP + ext4) та завантажувач Limine.</p>
-                    <div class="inst-badges">
-                      <span class="eon-chip">15 Locales &amp; Keyboards</span>
-                      <span class="eon-chip">Limine Hybrid Boot</span>
-                      <span class="eon-chip">Polkit Native Auth</span>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Panel 3: System About -->
-                <div class="preview-pane" data-pane="about" hidden>
-                  <div class="about-mock">
-                    <img src="assets/Logo.svg" alt="Eon OS Logo" class="about-logo" width="72" height="72" />
-                    <div class="about-name">Eon OS One 1.0</div>
-                    <div class="about-rows">
-                      <div class="about-row">
-                        <span data-i18n="about_os">Операційна система</span>
-                        <strong>Eon OS One 1.0 (64-bit)</strong>
-                      </div>
-                      <div class="about-row">
-                        <span data-i18n="about_de">Середовище GNOME</span>
-                        <strong>GNOME 51 · Wayland</strong>
-                      </div>
-                      <div class="about-row">
-                        <span data-i18n="about_kernel">Ядро Linux</span>
-                        <strong>Linux 7.3 LTS · musl</strong>
-                      </div>
-                      <div class="about-row">
-                        <span data-i18n="about_init">Ініціалізація</span>
-                        <strong>OpenRC + elogind</strong>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Panel 4: Icon Themes -->
-                <div class="preview-pane" data-pane="themes" hidden>
-                  <div class="themes-mock">
-                    <p class="themes-lead" data-i18n="themes_lead">Попередньо встановлені пакети іконок та GNOME Tweaks для миттєвого перемикання:</p>
-                    <div class="theme-selector" role="radiogroup" aria-label="Icon pack preview">
-                      <button type="button" class="theme-pill active" data-theme-style="fluent">Fluent (Default)</button>
-                      <button type="button" class="theme-pill" data-theme-style="oneui">One UI 4</button>
-                      <button type="button" class="theme-pill" data-theme-style="oneui-dark">One UI 4 Dark</button>
-                      <button type="button" class="theme-pill" data-theme-style="oneui-light">One UI 4 Light</button>
-                    </div>
-                    <div class="theme-preview-grid style-fluent" id="themePreviewGrid">
-                      <div class="mock-app-tile"><span class="tile-glyph">📁</span><small>Files</small></div>
-                      <div class="mock-app-tile"><span class="tile-glyph">⚡</span><small>Console</small></div>
-                      <div class="mock-app-tile"><span class="tile-glyph">🎛️</span><small>Tweaks</small></div>
-                      <div class="mock-app-tile"><span class="tile-glyph">📦</span><small>Flatpak</small></div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <button type="button" class="stage-expand-btn" id="expandShot" aria-label="Збільшити фото">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 3 21 3 21 9"></polyline>
+                <polyline points="9 21 3 21 3 15"></polyline>
+                <line x1="21" y1="3" x2="14" y2="10"></line>
+                <line x1="3" y1="21" x2="10" y2="14"></line>
+              </svg>
+              <span data-i18n="zoom_btn">На весь екран</span>
+            </button>
           </div>
+
+          <div class="stage-caption">
+            <div class="stage-caption-meta">
+              <span class="stage-badge" id="stageBadge" data-i18n="shot_0_badge">HP EliteBook 845 G7 · 809 МБ RAM</span>
+              <h3 class="stage-title" id="stageTitle" data-i18n="shot_0_title">Робочий стіл GNOME 51.2 · fastfetch + htop</h3>
+            </div>
+            <p class="stage-desc" id="stageDesc" data-i18n="shot_0_desc">
+              Чистий OpenRC-запуск із ядром Linux 7.3 LTS, прозорою панеллю Dash to Panel та споживанням ~809 МБ оперативної пам'яті.
+            </p>
+          </div>
+        </div>
+
+        <div class="gallery-strip reveal" role="tablist" aria-label="Hardware screenshots">
+          <button type="button" class="thumb-card active" data-shot="0" role="tab" aria-selected="true">
+            <div class="thumb-media">
+              <img src="assets/shot-desktop.jpg" alt="Desktop with fastfetch and htop" width="320" height="200" />
+            </div>
+            <div class="thumb-info">
+              <strong data-i18n="shot_0_thumb">Робочий стіл · fastfetch</strong>
+              <span data-i18n="shot_0_sub">HP EliteBook · 809 МБ RAM · OpenRC</span>
+            </div>
+          </button>
+
+          <button type="button" class="thumb-card" data-shot="1" role="tab" aria-selected="false">
+            <div class="thumb-media">
+              <img src="assets/shot-installer.jpg" alt="Eon OS GTK4 Installer" width="320" height="200" />
+            </div>
+            <div class="thumb-info">
+              <strong data-i18n="shot_1_thumb">Інсталятор · GTK4</strong>
+              <span data-i18n="shot_1_sub">Libadwaita · 15 мов · Limine</span>
+            </div>
+          </button>
+
+          <button type="button" class="thumb-card" data-shot="2" role="tab" aria-selected="false">
+            <div class="thumb-media">
+              <img src="assets/shot-about.jpg" alt="Eon OS System About on Lenovo" width="320" height="200" />
+            </div>
+            <div class="thumb-info">
+              <strong data-i18n="shot_2_thumb">Про систему · Blur my Shell</strong>
+              <span data-i18n="shot_2_sub">Lenovo · Logo.svg · Wayland</span>
+            </div>
+          </button>
         </div>
       </div>
     </section>
@@ -427,6 +352,34 @@ sudo ./scripts/build.sh --edition=gnome</code></pre>
       </div>
     </div>
   </footer>
+
+  <!-- Photo Lightbox Modal -->
+  <div class="lightbox-modal" id="photoLightbox" role="dialog" aria-modal="true" aria-labelledby="lbTitle" hidden>
+    <div class="lightbox-backdrop" id="lbBackdrop"></div>
+    <div class="lightbox-dialog">
+      <div class="lightbox-head">
+        <div class="lightbox-meta">
+          <span class="stage-badge" id="lbBadge"></span>
+          <strong id="lbTitle"></strong>
+        </div>
+        <button type="button" class="lightbox-close" id="lbClose" aria-label="Закрити">×</button>
+      </div>
+      <div class="lightbox-body">
+        <button type="button" class="stage-nav-btn stage-prev" id="lbPrev" aria-label="Попередній знімок">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+        </button>
+        <img id="lbImg" src="assets/shot-desktop.jpg" alt="" />
+        <button type="button" class="stage-nav-btn stage-next" id="lbNext" aria-label="Наступний знімок">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="9 18 15 12 9 6"></polyline>
+          </svg>
+        </button>
+      </div>
+      <p class="lightbox-desc" id="lbDesc"></p>
+    </div>
+  </div>
 
   <script src="app.js"></script>
 </body>

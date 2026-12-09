@@ -12,25 +12,25 @@
       hero_subtitle: "Операційна система на базі Alpine Linux 3.25 (musl) та OpenRC з ядром Linux 7.3, тихим запуском Limine + Plymouth, апаратним прискоренням AMD/Intel та налаштованим GNOME 51 Wayland.",
       hero_cta_download: "Завантажити ISO",
       hero_cta_github: "Репозиторій GitHub",
-      desk_kicker: "Живий перегляд інтерфейсу",
-      desk_title: "Фірмовий стиль Eon OS One",
-      desk_desc: "Прозора вертикальна панель зліва через Dash to Panel, матове скло Blur my Shell (opacity 180), графічний GTK4-інсталятор та вибір між Fluent і One UI 4.",
-      tab_term: "Terminal · fastfetch",
-      tab_installer: "Інсталятор · GTK4",
-      tab_about: "Про систему",
-      tab_themes: "Теми іконок",
-      inst_s1: "1. Вітання",
-      inst_s2: "2. Регіон",
-      inst_s3: "3. Диск",
-      inst_s4: "4. Профіль",
-      inst_s5: "5. Інсталяція",
-      inst_welcome: "Вітаємо в Eon OS 1.0",
-      inst_sub: "GTK4 + Libadwaita інсталятор: 15 європейських і євразійських локалей, автоматична розмітка GPT (BIOS + FAT32 ESP + ext4) та завантажувач Limine.",
-      about_os: "Операційна система",
-      about_de: "Середовище GNOME",
-      about_kernel: "Ядро Linux",
-      about_init: "Ініціалізація",
-      themes_lead: "Попередньо встановлені пакети іконок та GNOME Tweaks для миттєвого перемикання:",
+      desk_kicker: "Живі фото з реального заліза",
+      desk_title: "Eon OS One у реальній роботі",
+      desk_desc: "Жодних штучних макетів — реальні знімки з ноутбуків на базі AMD Ryzen та Intel: 809 МБ RAM у GNOME 51.2, фірмовий GTK4-інсталятор та напівпрозорий інтерфейс Blur my Shell.",
+      zoom_btn: "На весь екран",
+      shot_0_badge: "HP EliteBook 845 G7 · 809 МБ RAM",
+      shot_0_title: "Робочий стіл GNOME 51.2 · fastfetch + htop",
+      shot_0_thumb: "Робочий стіл · fastfetch",
+      shot_0_sub: "HP EliteBook · 809 МБ RAM · OpenRC",
+      shot_0_desc: "Чистий OpenRC-запуск із ядром Linux 7.3 LTS, прозорою панеллю Dash to Panel та споживанням ~809 МБ оперативної пам'яті.",
+      shot_1_badge: "GTK4 + Libadwaita · Живий режим",
+      shot_1_title: "Графічний інсталятор Eon OS",
+      shot_1_thumb: "Інсталятор · GTK4",
+      shot_1_sub: "Libadwaita · 15 мов · Limine",
+      shot_1_desc: "6-кроковий майстер встановлення українською та англійською: вибір регіону з 15 мов, повне очищення диска, GPT-розмітка й Limine BIOS/UEFI.",
+      shot_2_badge: "Lenovo · Blur my Shell + Logo.svg",
+      shot_2_title: "Параметри системи · Про систему",
+      shot_2_thumb: "Про систему · Blur my Shell",
+      shot_2_sub: "Lenovo · Logo.svg · Wayland",
+      shot_2_desc: "Напівпрозоре матове вікно налаштувань GNOME 51.2 із векторним логотипом Eon OS та прозорою лівою панеллю Dash to Panel.",
       feat_kicker: "Ключові можливості",
       feat_title: "Створена для швидкості, тиші й контролю",
       feat_desc: "Жодного зайвого софту чи фонових трекерів — лише перевірені системні компоненти та продуманий десктоп.",
@@ -82,25 +82,25 @@
       hero_subtitle: "Powered by Alpine Linux 3.25 (musl), OpenRC, and Linux 7.3 LTS — featuring silent Limine + Plymouth boot, AMD/Intel VA-API acceleration, and pre-tuned GNOME 51 Wayland.",
       hero_cta_download: "Download ISO",
       hero_cta_github: "GitHub Repository",
-      desk_kicker: "Interactive UI Showcase",
-      desk_title: "Signature Eon OS One Aesthetic",
-      desk_desc: "Transparent vertical left Dash to Panel dock, Blur my Shell frosted glass (opacity 180), native GTK4/Libadwaita installer, plus switchable Fluent and One UI 4 icon packs.",
-      tab_term: "Terminal · fastfetch",
-      tab_installer: "Installer · GTK4",
-      tab_about: "System About",
-      tab_themes: "Icon Themes",
-      inst_s1: "1. Welcome",
-      inst_s2: "2. Region",
-      inst_s3: "3. Disk",
-      inst_s4: "4. Account",
-      inst_s5: "5. Install",
-      inst_welcome: "Welcome to Eon OS 1.0",
-      inst_sub: "GTK4 + Libadwaita graphical installer with 15 European & Eurasian locales, automated GPT partitioning (BIOS + FAT32 ESP + ext4), and Limine bootloader setup.",
-      about_os: "Operating System",
-      about_de: "GNOME Desktop",
-      about_kernel: "Linux Kernel",
-      about_init: "Init & Session",
-      themes_lead: "Preinstalled icon themes paired with GNOME Tweaks for one-click customization:",
+      desk_kicker: "Real Hardware Gallery",
+      desk_title: "Eon OS One on Real Laptops",
+      desk_desc: "No synthetic mockups — actual photos captured on AMD Ryzen and Intel hardware: ~809 MB RAM in GNOME 51.2, native GTK4 installer, and translucent Blur my Shell styling.",
+      zoom_btn: "Fullscreen",
+      shot_0_badge: "HP EliteBook 845 G7 · 809 MB RAM",
+      shot_0_title: "GNOME 51.2 Desktop · fastfetch + htop",
+      shot_0_thumb: "Desktop · fastfetch",
+      shot_0_sub: "HP EliteBook · 809 MB RAM · OpenRC",
+      shot_0_desc: "Clean OpenRC boot with Linux 7.3 LTS, transparent left Dash to Panel dock, and ~809 MB idle memory footprint in htop.",
+      shot_1_badge: "GTK4 + Libadwaita · Live Session",
+      shot_1_title: "Eon OS Graphical Installer",
+      shot_1_thumb: "Installer · GTK4",
+      shot_1_sub: "Libadwaita · 15 Locales · Limine",
+      shot_1_desc: "6-step guided installer supporting 15 European & Eurasian languages, full disk superblock wipe, GPT layout, and hybrid Limine bootloader.",
+      shot_2_badge: "Lenovo · Blur my Shell + Logo.svg",
+      shot_2_title: "System Settings · About Eon OS One",
+      shot_2_thumb: "About · Blur my Shell",
+      shot_2_sub: "Lenovo · Logo.svg · Wayland",
+      shot_2_desc: "Frosted Blur my Shell GNOME 51.2 Settings window displaying the custom vector Logo.svg and left transparent Dash to Panel.",
       feat_kicker: "Core Highlights",
       feat_title: "Engineered for speed, silence, and clarity",
       feat_desc: "No bloated apps or background indexers — just curated core utilities and deterministic OpenRC responsiveness.",
@@ -142,7 +142,14 @@
     }
   };
 
+  const GALLERY_SHOTS = [
+    { src: "assets/shot-desktop.jpg", prefix: "shot_0" },
+    { src: "assets/shot-installer.jpg", prefix: "shot_1" },
+    { src: "assets/shot-about.jpg", prefix: "shot_2" },
+  ];
+
   let currentLang = "uk";
+  let currentShot = 0;
   let latestReleaseTag = null;
   try {
     const saved = localStorage.getItem("eon-site-lang");
@@ -159,6 +166,77 @@
       : TRANSLATIONS[currentLang].hero_pill;
   }
 
+  const stagePhoto = document.getElementById("stagePhoto");
+  const stageBadge = document.getElementById("stageBadge");
+  const stageTitle = document.getElementById("stageTitle");
+  const stageDesc = document.getElementById("stageDesc");
+  const thumbCards = document.querySelectorAll(".thumb-card[data-shot]");
+  const lightbox = document.getElementById("photoLightbox");
+  const lbImg = document.getElementById("lbImg");
+  const lbBadge = document.getElementById("lbBadge");
+  const lbTitle = document.getElementById("lbTitle");
+  const lbDesc = document.getElementById("lbDesc");
+
+  function renderShot(index, animate = false) {
+    currentShot = (index + GALLERY_SHOTS.length) % GALLERY_SHOTS.length;
+    const shot = GALLERY_SHOTS[currentShot];
+    const dict = TRANSLATIONS[currentLang];
+    const badgeText = dict[`${shot.prefix}_badge`];
+    const titleText = dict[`${shot.prefix}_title`];
+    const descText = dict[`${shot.prefix}_desc`];
+
+    if (stagePhoto) {
+      if (animate) {
+        stagePhoto.classList.add("is-switching");
+        setTimeout(() => {
+          stagePhoto.src = shot.src;
+          stagePhoto.alt = titleText;
+          stagePhoto.classList.remove("is-switching");
+        }, 120);
+      } else {
+        stagePhoto.src = shot.src;
+        stagePhoto.alt = titleText;
+      }
+    }
+    if (stageBadge) {
+      stageBadge.dataset.i18n = `${shot.prefix}_badge`;
+      stageBadge.textContent = badgeText;
+    }
+    if (stageTitle) {
+      stageTitle.dataset.i18n = `${shot.prefix}_title`;
+      stageTitle.textContent = titleText;
+    }
+    if (stageDesc) {
+      stageDesc.dataset.i18n = `${shot.prefix}_desc`;
+      stageDesc.textContent = descText;
+    }
+
+    if (lbImg) {
+      lbImg.src = shot.src;
+      lbImg.alt = titleText;
+    }
+    if (lbBadge) lbBadge.textContent = badgeText;
+    if (lbTitle) lbTitle.textContent = titleText;
+    if (lbDesc) lbDesc.textContent = descText;
+
+    thumbCards.forEach((card) => {
+      const active = Number(card.dataset.shot) === currentShot;
+      card.classList.toggle("active", active);
+      card.setAttribute("aria-selected", active ? "true" : "false");
+    });
+  }
+
+  function openLightbox() {
+    if (!lightbox) return;
+    renderShot(currentShot, false);
+    lightbox.removeAttribute("hidden");
+  }
+
+  function closeLightbox() {
+    if (!lightbox) return;
+    lightbox.setAttribute("hidden", "");
+  }
+
   function applyLanguage(lang) {
     currentLang = lang;
     document.documentElement.lang = lang;
@@ -170,6 +248,7 @@
       el.textContent = dict[key];
     });
     updateReleaseBadge();
+    renderShot(currentShot, false);
 
     document.querySelectorAll(".lang-btn").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.lang === lang);
@@ -184,6 +263,36 @@
 
   document.querySelectorAll(".lang-btn").forEach((btn) => {
     btn.addEventListener("click", () => applyLanguage(btn.dataset.lang));
+  });
+
+  // Gallery navigation & Lightbox events
+  thumbCards.forEach((card) => {
+    card.addEventListener("click", () => renderShot(Number(card.dataset.shot), true));
+  });
+
+  const prevBtn = document.getElementById("prevShot");
+  const nextBtn = document.getElementById("nextShot");
+  const expandBtn = document.getElementById("expandShot");
+  const stageViewport = document.querySelector(".stage-viewport");
+  const lbClose = document.getElementById("lbClose");
+  const lbBackdrop = document.getElementById("lbBackdrop");
+  const lbPrev = document.getElementById("lbPrev");
+  const lbNext = document.getElementById("lbNext");
+
+  if (prevBtn) prevBtn.addEventListener("click", (e) => { e.stopPropagation(); renderShot(currentShot - 1, true); });
+  if (nextBtn) nextBtn.addEventListener("click", (e) => { e.stopPropagation(); renderShot(currentShot + 1, true); });
+  if (expandBtn) expandBtn.addEventListener("click", (e) => { e.stopPropagation(); openLightbox(); });
+  if (stageViewport) stageViewport.addEventListener("click", openLightbox);
+  if (lbClose) lbClose.addEventListener("click", closeLightbox);
+  if (lbBackdrop) lbBackdrop.addEventListener("click", closeLightbox);
+  if (lbPrev) lbPrev.addEventListener("click", () => renderShot(currentShot - 1, false));
+  if (lbNext) lbNext.addEventListener("click", () => renderShot(currentShot + 1, false));
+
+  document.addEventListener("keydown", (e) => {
+    if (!lightbox || lightbox.hasAttribute("hidden")) return;
+    if (e.key === "Escape") closeLightbox();
+    else if (e.key === "ArrowLeft") renderShot(currentShot - 1, false);
+    else if (e.key === "ArrowRight") renderShot(currentShot + 1, false);
   });
 
   // Mobile navigation drawer
@@ -208,52 +317,6 @@
       });
     });
   }
-
-  // Interactive desktop preview tabs & dock sync
-  const previewTabs = document.querySelectorAll(".win-tab");
-  const previewPanes = document.querySelectorAll(".preview-pane");
-  const dockButtons = document.querySelectorAll(".dock-app[data-tab-jump]");
-
-  function selectPreviewTab(name) {
-    previewTabs.forEach((tab) => {
-      const active = tab.dataset.preview === name;
-      tab.classList.toggle("active", active);
-      tab.setAttribute("aria-selected", active ? "true" : "false");
-    });
-
-    previewPanes.forEach((pane) => {
-      const active = pane.dataset.pane === name;
-      pane.classList.toggle("active", active);
-      if (active) pane.removeAttribute("hidden");
-      else pane.setAttribute("hidden", "");
-    });
-
-    dockButtons.forEach((btn) => {
-      const active = btn.dataset.tabJump === name;
-      btn.classList.toggle("active", active);
-    });
-  }
-
-  previewTabs.forEach((tab) => {
-    tab.addEventListener("click", () => selectPreviewTab(tab.dataset.preview));
-  });
-
-  dockButtons.forEach((btn) => {
-    btn.addEventListener("click", () => selectPreviewTab(btn.dataset.tabJump));
-  });
-
-  // Icon theme switcher preview
-  const themeGrid = document.getElementById("themePreviewGrid");
-  const themePills = document.querySelectorAll(".theme-pill[data-theme-style]");
-  themePills.forEach((pill) => {
-    pill.addEventListener("click", () => {
-      const style = pill.dataset.themeStyle;
-      themePills.forEach((p) => p.classList.toggle("active", p === pill));
-      if (themeGrid) {
-        themeGrid.className = `theme-preview-grid style-${style}`;
-      }
-    });
-  });
 
   // Clipboard copy buttons
   document.querySelectorAll(".copy-btn[data-copy-target]").forEach((btn) => {
