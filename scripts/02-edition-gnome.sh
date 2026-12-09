@@ -313,6 +313,15 @@ else
     die "Failed to install App Grid Tuner extension (tried app-grid-tuner@tomasz.gasior.pl and app-grid-tuner@m-lab)"
 fi
 
+# Built-in Eon OS fix: handle gnome-session 48 QueryEndSession/EndSession in GNOME Shell 51.
+EON_SESSION_FIX_SRC="${PROJECT_DIR}/config/gnome-shell/extensions/eon-session-fix@eonos.org"
+[ -d "$EON_SESSION_FIX_SRC" ] || die "Missing built-in extension: ${EON_SESSION_FIX_SRC}"
+rm -rf "${ROOTFS}${EXT_SYS_DIR}/eon-session-fix@eonos.org"
+cp -r "$EON_SESSION_FIX_SRC" "${ROOTFS}${EXT_SYS_DIR}/eon-session-fix@eonos.org"
+chmod -R a+rX "${ROOTFS}${EXT_SYS_DIR}/eon-session-fix@eonos.org"
+INSTALLED_EXTENSIONS+=("eon-session-fix@eonos.org")
+log "Installed built-in GNOME Shell extension: eon-session-fix@eonos.org"
+
 ENABLED_EXTENSIONS_LIST=""
 for uuid in "${INSTALLED_EXTENSIONS[@]}"; do
     if [ -n "$ENABLED_EXTENSIONS_LIST" ]; then

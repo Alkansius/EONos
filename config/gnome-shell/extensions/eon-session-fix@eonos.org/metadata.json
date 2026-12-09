@@ -1,0 +1,15 @@
+{
+  "uuid": "eon-session-fix@eonos.org",
+  "name": "Eon Session Shutdown Fix",
+  "description": "Handles gnome-session 48 QueryEndSession, EndSession, and Stop signals in GNOME Shell 51 to prevent the 'GNOME Shell: Not responding' shutdown warning.",
+  "shell-version": [
+    "49",
+    "50",
+    "51"
+  ],
+  "session-modes": [
+    "user",
+    "unlock-dialog"
+  ],
+  "version": 1
+}
