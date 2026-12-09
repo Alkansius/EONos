@@ -314,8 +314,14 @@ quiet: yes
 /Eon OS
     protocol: linux
     path: boot():/boot/vmlinuz-lts
-    module_path: boot():/initramfs-lts
+    module_path: boot():/boot/initramfs-lts
     cmdline: quiet splash loglevel=0 udev.log_level=0 rd.udev.log_level=0 vt.global_cursor_default=0 plymouth.use-simpledrm plymouth.ignore-serial-consoles nowatchdog
+
+/Eon OS (Verbose Recovery)
+    protocol: linux
+    path: boot():/boot/vmlinuz-lts
+    module_path: boot():/boot/initramfs-lts
+    cmdline: eon.verbose loglevel=4
 EOF
 chmod 0644 "${ROOTFS}/boot/limine/limine.conf"
 
