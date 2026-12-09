@@ -107,7 +107,7 @@ validate_host_dependencies() {
 
 validate_assets() {
     [ -f "${PROJECT_DIR}/Logo.png" ] || die "Missing splash logo: ${PROJECT_DIR}/Logo.png"
-    [ -f "${PROJECT_DIR}/EONos.png" ] || die "Missing system About logo: ${PROJECT_DIR}/EONos.png"
+    [ -f "${PROJECT_DIR}/Logo.svg" ] || die "Missing system & installer logo: ${PROJECT_DIR}/Logo.svg"
     [ -f "${PROJECT_DIR}/eon-os-logo.png" ] || die "Missing OS logo: ${PROJECT_DIR}/eon-os-logo.png"
     [ -f "${PROJECT_DIR}/ascii.png" ] || die "Missing ASCII branding asset: ${PROJECT_DIR}/ascii.png"
     [ -d "${PROJECT_DIR}/wallpapers" ] || die "Missing wallpapers directory: ${PROJECT_DIR}/wallpapers"

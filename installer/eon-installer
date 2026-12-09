@@ -290,6 +290,7 @@ class EonInstallerWindow(Adw.ApplicationWindow):
 
         self.set_default_size(840, 620)
         self.set_size_request(760, 560)
+        self.set_icon_name("eon-os-logo")
         self.add_css_class("eon-window")
 
         self._build_ui()
@@ -373,12 +374,16 @@ class EonInstallerWindow(Adw.ApplicationWindow):
         box.set_valign(Gtk.Align.CENTER)
         box.set_halign(Gtk.Align.CENTER)
 
-        logo_path = find_asset("/usr/share/pixmaps/eon-os-banner.png", "../eon-os-logo.png")
+        logo_path = find_asset(
+            "/usr/share/pixmaps/eon-os-logo.svg",
+            "/usr/share/pixmaps/eon-os-logo.png",
+            "../Logo.svg",
+        )
         if logo_path:
             pic = Gtk.Picture.new_for_filename(logo_path)
             pic.set_content_fit(Gtk.ContentFit.CONTAIN)
             pic.set_can_shrink(True)
-            pic.set_size_request(280, 58)
+            pic.set_size_request(112, 112)
             pic.set_halign(Gtk.Align.CENTER)
             box.append(pic)
 

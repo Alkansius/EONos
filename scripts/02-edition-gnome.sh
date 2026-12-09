@@ -237,6 +237,9 @@ chmod 0644 "${ROOTFS}/etc/dconf/db/local.d/locks/00-eon-session"
 if [ -f "${PROJECT_DIR}/config/dconf/02-eon-dash-to-panel" ]; then
     install -m 0644 "${PROJECT_DIR}/config/dconf/02-eon-dash-to-panel" "${ROOTFS}/etc/dconf/db/local.d/02-eon-dash-to-panel"
 fi
+if [ -f "${PROJECT_DIR}/config/dconf/03-eon-blur-my-shell" ]; then
+    install -m 0644 "${PROJECT_DIR}/config/dconf/03-eon-blur-my-shell" "${ROOTFS}/etc/dconf/db/local.d/03-eon-blur-my-shell"
+fi
 
 # ---------------------------------------------------------------------------
 # 5. Install System-Wide GNOME Shell Extensions

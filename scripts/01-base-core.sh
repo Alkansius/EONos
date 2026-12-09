@@ -768,33 +768,46 @@ mkdir -p \
     "${ROOTFS}/usr/share/icons/hicolor/128x128/apps" \
     "${ROOTFS}/usr/share/icons/hicolor/256x256/apps" \
     "${ROOTFS}/usr/share/icons/hicolor/512x512/apps" \
+    "${ROOTFS}/usr/share/icons/hicolor/scalable/apps" \
     "${ROOTFS}/usr/share/pixmaps"
 
-# Use EONos.png as the system About/app icon (proportionally centered in square hicolor canvases).
-if command -v python3 >/dev/null 2>&1 && python3 -c 'import PIL' >/dev/null 2>&1; then
-    python3 - "${PROJECT_DIR}/EONos.png" "${ROOTFS}/usr/share/icons/hicolor" <<'PYEOF'
+# Install Logo.svg as the system About/app icon (scalable SVG + rasterized PNG sizes).
+install -m 0644 "${PROJECT_DIR}/Logo.svg" "${ROOTFS}/usr/share/icons/hicolor/scalable/apps/eon-os-logo.svg"
+install -m 0644 "${PROJECT_DIR}/Logo.svg" "${ROOTFS}/usr/share/pixmaps/eon-os-logo.svg"
+
+if command -v python3 >/dev/null 2>&1 && python3 -c 'import gi; gi.require_version("Rsvg", "2.0"); gi.require_version("GdkPixbuf", "2.0"); from gi.repository import Rsvg, GdkPixbuf' >/dev/null 2>&1; then
+    python3 - "${PROJECT_DIR}/Logo.svg" "${ROOTFS}/usr/share/icons/hicolor" "${ROOTFS}/usr/share/pixmaps/eon-os-logo.png" <<'PYEOF'
 import os
 import sys
-from PIL import Image
+import gi
 
-src, hicolor_dir = sys.argv[1], sys.argv[2]
-im = Image.open(src).convert("RGBA")
+gi.require_version("Rsvg", "2.0")
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import GdkPixbuf, Rsvg
+
+src_svg, hicolor_dir, pixmap_png = sys.argv[1], sys.argv[2], sys.argv[3]
+handle = Rsvg.Handle.new_from_file(src_svg)
+base_pb = handle.get_pixbuf()
 for size in (128, 256, 512):
-    scale = min(size / im.width, size / im.height)
-    new_w = max(1, round(im.width * scale))
-    new_h = max(1, round(im.height * scale))
-    resized = im.resize((new_w, new_h), Image.Resampling.LANCZOS)
-    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    canvas.paste(resized, ((size - new_w) // 2, (size - new_h) // 2), resized)
+    scaled = base_pb.scale_simple(size, size, GdkPixbuf.InterpType.HYPER)
     out_path = os.path.join(hicolor_dir, f"{size}x{size}", "apps", "eon-os-logo.png")
-    canvas.save(out_path, format="PNG", optimize=True)
+    scaled.savev(out_path, "png", [], [])
+    if size == 256:
+        scaled.savev(pixmap_png, "png", [], [])
 PYEOF
-    chmod 0644 "${ROOTFS}/usr/share/icons/hicolor/"*/apps/eon-os-logo.png
-else
+    chmod 0644 "${ROOTFS}/usr/share/icons/hicolor/"*/apps/eon-os-logo.png "${ROOTFS}/usr/share/pixmaps/eon-os-logo.png"
+elif command -v rsvg-convert >/dev/null 2>&1; then
+    for size in 128 256 512; do
+        rsvg-convert -w "$size" -h "$size" -o "${ROOTFS}/usr/share/icons/hicolor/${size}x${size}/apps/eon-os-logo.png" "${PROJECT_DIR}/Logo.svg"
+        chmod 0644 "${ROOTFS}/usr/share/icons/hicolor/${size}x${size}/apps/eon-os-logo.png"
+    done
+    cp "${ROOTFS}/usr/share/icons/hicolor/256x256/apps/eon-os-logo.png" "${ROOTFS}/usr/share/pixmaps/eon-os-logo.png"
+    chmod 0644 "${ROOTFS}/usr/share/pixmaps/eon-os-logo.png"
+elif [ -f "${PROJECT_DIR}/EONos.png" ]; then
     install -m 0644 "${PROJECT_DIR}/EONos.png" "${ROOTFS}/usr/share/icons/hicolor/256x256/apps/eon-os-logo.png"
+    install -m 0644 "${PROJECT_DIR}/EONos.png" "${ROOTFS}/usr/share/pixmaps/eon-os-logo.png"
 fi
 
-install -m 0644 "${PROJECT_DIR}/EONos.png" "${ROOTFS}/usr/share/pixmaps/eon-os-logo.png"
 install -m 0644 "${PROJECT_DIR}/eon-os-logo.png" "${ROOTFS}/usr/share/pixmaps/eon-os-banner.png"
 install -m 0644 "${PROJECT_DIR}/ascii.png" "${ROOTFS}/usr/share/pixmaps/eon-ascii.png"
 
