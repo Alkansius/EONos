@@ -164,6 +164,17 @@ else
     die "Missing /etc/pam.d/base-session after installing linux-pam"
 fi
 
+mkdir -p "${ROOTFS}/etc/elogind"
+cat > "${ROOTFS}/etc/elogind/logind.conf" <<'EOF'
+# Eon OS elogind configuration: forcefully clean up user session processes on logout/shutdown.
+[Login]
+KillUserProcesses=yes
+KillExcludeUsers=root
+InhibitDelayMaxSec=1
+UserStopDelaySec=1
+EOF
+chmod 0644 "${ROOTFS}/etc/elogind/logind.conf"
+
 cat > "${ROOTFS}/etc/environment" <<'EOF'
 LANG=en_US.UTF-8
 MUSL_LOCPATH=/usr/share/i18n/locales/musl
@@ -207,21 +218,57 @@ step "01.3: Applying performance tuning, ZRAM (zstd), I/O schedulers, and securi
 if [ -f "${ROOTFS}/etc/rc.conf" ]; then
     sed -i -E 's/^[#[:space:]]*rc_parallel=.*/rc_parallel="YES"/' "${ROOTFS}/etc/rc.conf"
     sed -i -E 's/^[#[:space:]]*rc_verbose=.*/rc_verbose="no"/' "${ROOTFS}/etc/rc.conf"
+    sed -i -E 's/^[#[:space:]]*rc_cgroup_mode=.*/rc_cgroup_mode="unified"/' "${ROOTFS}/etc/rc.conf"
     grep -q '^rc_parallel=' "${ROOTFS}/etc/rc.conf" || printf '\nrc_parallel="YES"\n' >> "${ROOTFS}/etc/rc.conf"
     grep -q '^rc_verbose=' "${ROOTFS}/etc/rc.conf" || printf 'rc_verbose="no"\n' >> "${ROOTFS}/etc/rc.conf"
+    grep -q '^rc_cgroup_mode=' "${ROOTFS}/etc/rc.conf" || printf 'rc_cgroup_mode="unified"\n' >> "${ROOTFS}/etc/rc.conf"
 else
     cat > "${ROOTFS}/etc/rc.conf" <<'EOF'
 rc_parallel="YES"
 rc_verbose="no"
+rc_cgroup_mode="unified"
 EOF
 fi
 
 mkdir -p "${ROOTFS}/etc/conf.d"
 cat > "${ROOTFS}/etc/conf.d/gdm" <<'EOF'
-# Prevent parallel OpenRC boot from racing GDM ahead of D-Bus, elogind, and udev.
-rc_need="dbus elogind udev"
+# Enforce strict OpenRC startup/shutdown ordering and fast cgroup teardown on reboot/poweroff.
+rc_need="dbus elogind polkit udev"
+rc_cgroup_cleanup="YES"
+rc_timeout_stopsec="5"
 EOF
 chmod 0644 "${ROOTFS}/etc/conf.d/gdm"
+
+cat > "${ROOTFS}/etc/conf.d/elogind" <<'EOF'
+# Eon OS elogind OpenRC limits: ensure cgroups/dbus ordering and fast shutdown teardown.
+rc_need="dbus cgroups"
+rc_timeout_stopsec="5"
+EOF
+chmod 0644 "${ROOTFS}/etc/conf.d/elogind"
+
+cat > "${ROOTFS}/etc/conf.d/polkit" <<'EOF'
+# Eon OS Polkit OpenRC limits: ensure dbus/elogind dependency and bounded stop timeout.
+rc_need="dbus elogind"
+rc_cgroup_cleanup="YES"
+rc_timeout_stopsec="5"
+EOF
+chmod 0644 "${ROOTFS}/etc/conf.d/polkit"
+
+if [ -f "${ROOTFS}/etc/conf.d/dbus" ]; then
+    sed -i -E '/^rc_(timeout_stopsec|need)=/d' "${ROOTFS}/etc/conf.d/dbus"
+fi
+cat >> "${ROOTFS}/etc/conf.d/dbus" <<'EOF'
+rc_need="localmount"
+rc_timeout_stopsec="5"
+EOF
+chmod 0644 "${ROOTFS}/etc/conf.d/dbus"
+
+cat > "${ROOTFS}/etc/conf.d/killprocs" <<'EOF'
+# Eon OS shutdown process cleanup: immediate SIGTERM followed by SIGKILL without sleep delay.
+killall5_opts=""
+kill_delay=0
+EOF
+chmod 0644 "${ROOTFS}/etc/conf.d/killprocs"
 
 cat > "${ROOTFS}/etc/conf.d/zram-init" <<'EOF'
 # Eon OS ZRAM swap configuration (zstd at 100% of physical RAM)
@@ -545,6 +592,7 @@ del_rc_service wpa_supplicant
 add_rc_service devfs sysinit
 add_rc_service dmesg sysinit
 add_rc_service hwdrivers sysinit
+add_rc_service cgroups sysinit
 add_rc_service udev sysinit
 add_rc_service udev-trigger sysinit
 add_rc_service udev-settle sysinit
@@ -572,9 +620,9 @@ if [ -x "${ROOTFS}/etc/init.d/upower" ]; then
 fi
 
 # shutdown
-add_rc_service mount-ro shutdown
 add_rc_service killprocs shutdown
 add_rc_service savecache shutdown
+add_rc_service mount-ro shutdown
 
 # Silence OpenRC console output and keep tty1 clean for Plymouth -> GDM handoff.
 mkdir -p "${ROOTFS}/usr/libexec"
@@ -698,7 +746,7 @@ chmod 0644 "${ROOTFS}/etc/polkit-1/rules.d/50-flatpak.rules"
 cat > "${ROOTFS}/etc/polkit-1/rules.d/51-network-power.rules" <<'EOF'
 /* Allow Eon OS desktop users to manage Wi-Fi, Bluetooth, and power actions seamlessly. */
 polkit.addRule(function(action, subject) {
-    if ((subject.isInGroup("users") || subject.isInGroup("netdev")) && (
+    if ((subject.isInGroup("users") || subject.isInGroup("wheel") || subject.isInGroup("netdev")) && (
         action.id.indexOf("org.freedesktop.NetworkManager.") === 0 ||
         action.id.indexOf("org.freedesktop.login1.") === 0 ||
         action.id.indexOf("org.freedesktop.upower.") === 0 ||

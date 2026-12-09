@@ -116,8 +116,10 @@ fi
 
 mkdir -p "${ROOTFS}/etc/conf.d"
 cat > "${ROOTFS}/etc/conf.d/gdm" <<'EOF'
-# Enforce strict OpenRC dependency ordering when rc_parallel="YES".
-rc_need="dbus elogind udev"
+# Enforce strict OpenRC startup/shutdown ordering and fast cgroup teardown on reboot/poweroff.
+rc_need="dbus elogind polkit udev"
+rc_cgroup_cleanup="YES"
+rc_timeout_stopsec="5"
 EOF
 chmod 0644 "${ROOTFS}/etc/conf.d/gdm"
 chroot_exec rc-update add gdm default
@@ -170,7 +172,7 @@ done
 # ---------------------------------------------------------------------------
 step "02.4: Configuring dconf profiles and hiding Online Accounts panel"
 
-mkdir -p "${ROOTFS}/etc/dconf/profile" "${ROOTFS}/etc/dconf/db/local.d" "${ROOTFS}/etc/dconf/db/gdm.d"
+mkdir -p "${ROOTFS}/etc/dconf/profile" "${ROOTFS}/etc/dconf/db/local.d" "${ROOTFS}/etc/dconf/db/local.d/locks" "${ROOTFS}/etc/dconf/db/gdm.d"
 
 cat > "${ROOTFS}/etc/dconf/profile/user" <<'EOF'
 user-db:user
@@ -214,8 +216,16 @@ enable=false
 show-banners=false
 enable-sound-alerts=false
 show-in-lock-screen=false
+
+[org/gnome/gnome-session]
+logout-prompt=false
 EOF
 chmod 0644 "${ROOTFS}/etc/dconf/db/local.d/00-eon-gnome"
+
+cat > "${ROOTFS}/etc/dconf/db/local.d/locks/00-eon-session" <<'EOF'
+/org/gnome/gnome-session/logout-prompt
+EOF
+chmod 0644 "${ROOTFS}/etc/dconf/db/local.d/locks/00-eon-session"
 
 if [ -f "${PROJECT_DIR}/config/dconf/02-eon-dash-to-panel" ]; then
     install -m 0644 "${PROJECT_DIR}/config/dconf/02-eon-dash-to-panel" "${ROOTFS}/etc/dconf/db/local.d/02-eon-dash-to-panel"
@@ -386,6 +396,9 @@ disable-external=true
 [org.gnome.login-screen]
 logo='/usr/share/pixmaps/eon-gdm-logo.png'
 fallback-logo='/usr/share/pixmaps/eon-gdm-logo.png'
+
+[org.gnome.SessionManager]
+logout-prompt=false
 EOF
 chmod 0644 "${ROOTFS}/usr/share/glib-2.0/schemas/99-eon-os.gschema.override"
 
@@ -411,6 +424,9 @@ cat > "${ROOTFS}/etc/dconf/db/gdm.d/00-eon-gdm" <<'EOF'
 [org/gnome/login-screen]
 logo='/usr/share/pixmaps/eon-gdm-logo.png'
 fallback-logo='/usr/share/pixmaps/eon-gdm-logo.png'
+
+[org/gnome/gnome-session]
+logout-prompt=false
 EOF
 chmod 0644 "${ROOTFS}/etc/dconf/db/gdm.d/00-eon-gdm"
 
