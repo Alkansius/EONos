@@ -1,16 +1,32 @@
 # Eon OS
 
-Modular, consumer-oriented Linux Live ISO built on **Alpine Linux 3.25** (`musl`), **Linux kernel 7.3**, **OpenRC**, **Limine**, **Plymouth**, and **COSMIC 1.12**.
+Upcoming, modular Linux operating system in active development, built on **Alpine Linux 3.25** (`musl`), **Linux kernel 7.3**, **OpenRC**, **Limine**, **Plymouth**, and **Eon COSMIC** with custom Rust panel applets.
+
+- **Website:** <https://alkansius.github.io/EONos/>
+- **System Requirements:** 4 GB RAM minimum (8+ GB recommended), x86_64 CPU (Intel/AMD GPU VA-API + Vulkan supported)
+
+## Screenshots
+
+| Control Center (`eon-applet-hub`) | App Drawer (`eon-applet-drawer`) |
+| :---: | :---: |
+| ![Eon OS Control Center](docs/assets/showcase/screen-control-center.jpg) | ![Eon OS App Drawer](docs/assets/showcase/screen-drawer.jpg) |
+
+| `fastfetch` + `htop` (908 MB RAM) | Multitasking Workflow |
+| :---: | :---: |
+| ![Eon OS System Monitor](docs/assets/showcase/screen-fastfetch-htop.png) | ![Eon OS Multitasking](docs/assets/showcase/screen-multitask.jpg) |
 
 ## Repository Structure
 
 - `scripts/build.sh` — Master orchestrator (`--edition=cosmic`, `--clean`, `--skip-iso`, `--iso-only`)
 - `scripts/lib/common.sh` — Shared chroot, mount, and helper utilities
-- `scripts/01-base-core.sh` — Base Alpine 3.25 system, Kernel 7.3, Mesa/Vulkan/VA-API, OpenRC + `elogind`, ZRAM (`zstd`), sysctl tuning, `doas`, Limine + Plymouth, NetworkManager, PipeWire, Flatpak (Flathub), OS branding, Fluent + OneUI4 icons, Inter font, `fastfetch`
-- `scripts/02-edition-cosmic.sh` — Minimal COSMIC 1.12 desktop layer (`cosmic-session`, `cosmic-greeter`, `cosmic-store`), `openrc-settingsd`, PipeWire session wrapper, Obsidian+Cyan RON presets, custom wallpapers
+- `scripts/01-base-core.sh` — Base Alpine 3.25 system, Kernel 7.3, Mesa/Vulkan/VA-API, OpenRC + `elogind`, `upower` + `power-profiles-daemon`, `udisks2` + `gvfs`, ZRAM (`zstd`), sysctl tuning, `doas`, Limine + Plymouth, NetworkManager, PipeWire, Flatpak (Flathub), OS branding, Fluent + OneUI4 icons, Inter font, `fastfetch`
+- `scripts/02-edition-cosmic.sh` — Minimal **Eon COSMIC** desktop layer (`cosmic-session`, `cosmic-greeter`, `cosmic-store`, unbranded COSMIC apps), silent greeter-to-session handoff, PipeWire session wrapper, Obsidian+Cyan RON presets, custom wallpapers, and Rust applet deployment
 - `scripts/03-build-iso.sh` — Custom SquashFS + OverlayFS `initramfs` and hybrid BIOS/UEFI ISO packaging via `xorriso` + Limine
-- `config/cosmic/` — Declarative RON configuration presets for COSMIC panel, theme, input, and shortcuts
-- `wallpapers/`, `Logo.png`, `Logo.svg`, `eon-os-logo.png`, `ascii.png` — Custom branding and wallpaper assets
+- `applets/` — Custom Rust/libcosmic panel widgets (`eon-applet-hub` 3-zone telemetry ring & Control Center, `eon-applet-drawer` 4-column launcher)
+- `config/cosmic/` — Declarative RON configuration presets for Eon COSMIC panel, theme, input, window hints/buttons, and shortcuts
+- `installer/` — Native GTK4 + Libadwaita disk installer (`eon-installer` & `eon-install-backend`)
+- `docs/` — GitHub Pages landing site (`https://alkansius.github.io/EONos/`)
+- `wallpapers/`, `assets/` — Custom branding, wallpaper, and launcher icon assets
 
 ## Building
 

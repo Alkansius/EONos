@@ -416,11 +416,56 @@ h2 {
   justify-content: center;
 }
 
-.hero-render {
+.hero-showcase {
   width: 100%;
-  max-width: 680px;
-  margin: 0 auto;
-  filter: drop-shadow(0 24px 44px rgba(0, 0, 0, 0.62));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.hero-display {
+  border-radius: 22px;
+  overflow: hidden;
+  border: 1px solid rgba(15, 251, 251, 0.28);
+  background: #03070b;
+  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.68), 0 0 36px rgba(64, 174, 181, 0.16);
+}
+
+.hero-screen-img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  display: block;
+}
+
+.hero-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.hero-switch-btn {
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.hero-switch-btn:hover {
+  border-color: rgba(15, 251, 251, 0.35);
+  color: #fff;
+}
+
+.hero-switch-btn.active {
+  background-image: linear-gradient(105.67deg, rgba(64, 174, 181, 0.72) 0%, rgba(64, 174, 181, 0.28) 100%);
+  border-color: rgba(15, 251, 251, 0.48);
+  color: #fff;
 }
 
 .pill-badge {
@@ -590,16 +635,181 @@ h2 {
   color: var(--text-muted);
 }
 
+.ring-diagram-btn {
+  margin: 14px auto 0;
+  width: auto;
+  max-width: 196px;
+  border-radius: 16px;
+  padding: 6px;
+  background: rgba(4, 10, 14, 0.78);
+  border: 1px solid rgba(15, 251, 251, 0.22);
+}
+
+.ring-diagram-btn img {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
 /* Section 3: Gallery & Interactive Tabs */
 .gallery-split {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-  align-items: center;
+  align-items: start;
   gap: clamp(24px, 3.6vw, 48px);
 }
 
+.gallery-media {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.gallery-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.gal-filter-btn {
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.gal-filter-btn:hover {
+  border-color: rgba(15, 251, 251, 0.35);
+  color: #fff;
+}
+
+.gal-filter-btn.active {
+  background-image: linear-gradient(105.67deg, rgba(64, 174, 181, 0.72) 0%, rgba(64, 174, 181, 0.28) 100%);
+  border-color: rgba(15, 251, 251, 0.46);
+  color: #fff;
+}
+
+.gallery-stage-wrap {
+  position: relative;
+}
+
+.gallery-stage {
+  aspect-ratio: 16 / 10;
+  background: radial-gradient(circle at 50% 45%, rgba(20, 48, 56, 0.42), rgba(3, 7, 11, 0.92));
+  border: 1px solid rgba(15, 251, 251, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gallery-stage img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.gallery-stage.is-portrait img {
+  object-fit: contain;
+}
+
+.gallery-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: rgba(4, 10, 14, 0.72);
+  border: 1px solid rgba(15, 251, 251, 0.34);
+  color: #fff;
+  font-size: 22px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
+  z-index: 2;
+}
+
+.gallery-nav:hover {
+  border-color: var(--cyan-bright);
+  background: rgba(12, 30, 36, 0.90);
+}
+
+.gallery-prev {
+  left: 12px;
+}
+
+.gallery-next {
+  right: 12px;
+}
+
+.gallery-counter {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(3, 8, 12, 0.76);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: #d8f8f9;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.gallery-thumbs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.gal-thumb {
+  aspect-ratio: 16 / 10;
+  border-radius: 10px;
+  overflow: hidden;
+  padding: 0;
+  border: 1.5px solid rgba(255, 255, 255, 0.10);
+  background: #04090e;
+  cursor: pointer;
+  opacity: 0.72;
+  transition: opacity 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.gal-thumb:hover {
+  opacity: 0.95;
+  transform: translateY(-1px);
+}
+
+.gal-thumb.active {
+  opacity: 1;
+  border-color: var(--cyan-bright);
+  box-shadow: 0 0 14px rgba(15, 251, 251, 0.35);
+}
+
+.gal-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.gal-thumb.is-portrait img {
+  object-position: center 32%;
+}
+
 .media-caption {
-  margin: 12px 4px 0;
+  margin: 0 4px;
   font-size: 13px;
   color: var(--text-dim);
 }
@@ -978,6 +1188,52 @@ pre {
   cursor: pointer;
 }
 
+.lightbox-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(15, 251, 251, 0.35);
+  background: rgba(6, 14, 18, 0.86);
+  color: #fff;
+  font-size: 26px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.lightbox-nav[hidden] {
+  display: none;
+}
+
+.lightbox-nav:hover {
+  border-color: var(--cyan-bright);
+  background: rgba(14, 34, 40, 0.95);
+}
+
+.lightbox-prev {
+  left: -58px;
+}
+
+.lightbox-next {
+  right: -58px;
+}
+
+@media (max-width: 1260px) {
+  .lightbox-prev {
+    left: 14px;
+  }
+
+  .lightbox-next {
+    right: 14px;
+  }
+}
+
 /* Reveal helper */
 .js-ready .reveal {
   opacity: 0;
@@ -1007,6 +1263,14 @@ pre {
 }
 
 @media (max-width: 900px) {
+  .lightbox-prev {
+    left: 10px;
+  }
+
+  .lightbox-next {
+    right: 10px;
+  }
+
   .nav-links,
   .header-actions .btn-star,
   #navDownloadBtn {
@@ -1029,6 +1293,11 @@ pre {
 }
 
 @media (max-width: 560px) {
+  .gallery-thumbs {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+
   .pillars-grid,
   .about-showcases,
   .hero-chips,
