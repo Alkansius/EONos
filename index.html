@@ -102,19 +102,28 @@
     <section class="glass-card section-head" id="hero">
       <div class="head-grid">
         <div class="head-visual">
-          <button
-            type="button"
-            class="zoomable-frame visual-clean"
-            data-lightbox-src="assets/figma/hero-screen.png"
-            data-lightbox-key="cap_hero"
-            aria-label="Zoom hero desktop showcase"
-          >
-            <img
-              src="assets/figma/hero-screen.png"
-              alt="Eon OS desktop interface showcase with panel hub and launcher"
-              class="hero-render"
-            />
-          </button>
+          <div class="hero-showcase">
+            <button
+              type="button"
+              class="zoomable-frame hero-display"
+              id="heroLightboxTrigger"
+              data-lightbox-src="assets/showcase/screen-control-center.jpg"
+              data-lightbox-key="cap_hero_hub"
+              aria-label="Zoom hero desktop showcase"
+            >
+              <img
+                id="heroDisplayImg"
+                src="assets/showcase/screen-control-center.jpg"
+                alt="Eon OS running Eon COSMIC with custom Rust Control Center hub"
+                class="hero-screen-img"
+              />
+            </button>
+            <div class="hero-switcher" role="tablist" aria-label="Hero desktop views">
+              <button type="button" class="hero-switch-btn active" role="tab" aria-selected="true" data-hero-idx="0" data-i18n="hero_v1">Центр керування</button>
+              <button type="button" class="hero-switch-btn" role="tab" aria-selected="false" data-hero-idx="1" data-i18n="hero_v2">fastfetch + htop</button>
+              <button type="button" class="hero-switch-btn" role="tab" aria-selected="false" data-hero-idx="2" data-i18n="hero_v3">Простори й крамниця</button>
+            </div>
+          </div>
         </div>
 
         <div class="head-copy">
@@ -209,33 +218,45 @@
         <button
           type="button"
           class="zoomable-frame about-laptop about-laptop-left"
-          data-lightbox-src="assets/figma/about-laptop-left.png"
+          data-lightbox-src="assets/showcase/laptop-multitask.png"
           data-lightbox-key="cap_about_left"
-          aria-label="Zoom Eon Shell widgets showcase"
+          aria-label="Zoom Eon Shell multitasking laptop showcase"
         >
           <img
-            src="assets/figma/about-laptop-left.png"
-            alt="Eon OS laptop showing custom widgets and dark translucent UI"
+            src="assets/showcase/laptop-multitask.png"
+            alt="Eon OS laptop showing multitasking with fastfetch, htop, Files, and Text Editor"
           />
         </button>
 
         <div class="about-center-note">
-          <span class="about-badge" data-i18n="about_center_badge">Eon-Shell Architecture</span>
+          <span class="about-badge" data-i18n="about_center_badge">Архітектура Eon-Shell</span>
           <p data-i18n="about_center_text">
             Ліва панель фіксується намертво: кільце телеметрії зверху розкриває центр керування, живлення й налаштування, а нижня кнопка відкриває 4-колонкову сітку застосунків без візуального шуму.
           </p>
+          <button
+            type="button"
+            class="zoomable-frame ring-diagram-btn"
+            data-lightbox-src="assets/showcase/ring-diagram.png"
+            data-lightbox-key="cap_ring_diagram"
+            aria-label="Zoom 3-zone telemetry ring diagram"
+          >
+            <img
+              src="assets/showcase/ring-diagram.png"
+              alt="3-zone telemetry ring legend: Battery, Internet, Devices"
+            />
+          </button>
         </div>
 
         <button
           type="button"
           class="zoomable-frame about-laptop about-laptop-right"
-          data-lightbox-src="assets/figma/about-laptop-right.png"
+          data-lightbox-src="assets/showcase/laptop-fastfetch.png"
           data-lightbox-key="cap_about_right"
-          aria-label="Zoom Eon OS desktop environment showcase"
+          aria-label="Zoom Eon OS fastfetch laptop showcase"
         >
           <img
-            src="assets/figma/about-laptop-right.png"
-            alt="Eon OS desktop view on sleek laptop display"
+            src="assets/showcase/laptop-fastfetch.png"
+            alt="Eon OS laptop showing fastfetch system overview on Alpine 3.25 and Eon COSMIC"
           />
         </button>
       </div>
@@ -245,21 +266,35 @@
     <section class="glass-card section-gallery reveal" id="gallery">
       <div class="gallery-split">
         <div class="gallery-media">
-          <button
-            type="button"
-            class="zoomable-frame framed-photo"
-            data-lightbox-src="assets/figma/gallery-macbook.png"
-            data-lightbox-key="cap_gallery"
-            aria-label="Zoom hardware laptop photo"
-          >
-            <img
-              src="assets/figma/gallery-macbook.png"
-              alt="Eon OS running on laptop workstation"
-            />
-          </button>
-          <p class="media-caption" data-i18n="gallery_cap">
-            Робоче середовище Eon COSMIC на ноутбуці — ліва прозора панель, іконпак Fluent і швидкі перемикачі.
+          <div class="gallery-filters" role="group" aria-label="Gallery category filter">
+            <button type="button" class="gal-filter-btn active" data-gal-filter="all" data-i18n="gal_f_all">Усі (10)</button>
+            <button type="button" class="gal-filter-btn" data-gal-filter="mockup" data-i18n="gal_f_mockups">Мокапи (3)</button>
+            <button type="button" class="gal-filter-btn" data-gal-filter="screen" data-i18n="gal_f_screens">Скріншоти (7)</button>
+          </div>
+
+          <div class="gallery-stage-wrap">
+            <button
+              type="button"
+              class="zoomable-frame framed-photo gallery-stage"
+              id="galleryZoomBtn"
+              aria-label="Zoom active gallery image"
+            >
+              <img
+                id="galleryMainImg"
+                src="assets/showcase/mockup-office-hub.jpg"
+                alt="Eon OS Control Center hub on laptop workstation"
+              />
+            </button>
+            <button type="button" class="gallery-nav gallery-prev" id="galleryPrev" aria-label="Previous image">‹</button>
+            <button type="button" class="gallery-nav gallery-next" id="galleryNext" aria-label="Next image">›</button>
+            <span class="gallery-counter" id="galleryCounter">1 / 10</span>
+          </div>
+
+          <p class="media-caption" id="galleryCaption" data-i18n="gal_cap_1">
+            Мокап · Eon OS на робочому ноутбуці з розкритим центром керування eon-applet-hub та кільцем телеметрії.
           </p>
+
+          <div class="gallery-thumbs" id="galleryThumbs" role="listbox" aria-label="Gallery thumbnails"></div>
         </div>
 
         <div class="gallery-info">
@@ -541,6 +576,8 @@ sudo ./scripts/build.sh</code></pre>
     <div class="lightbox-backdrop" id="lightboxBackdrop"></div>
     <div class="lightbox-content">
       <button type="button" class="lightbox-close" id="lightboxClose" aria-label="Close preview">✕</button>
+      <button type="button" class="lightbox-nav lightbox-prev" id="lightboxPrev" aria-label="Previous image" hidden>‹</button>
+      <button type="button" class="lightbox-nav lightbox-next" id="lightboxNext" aria-label="Next image" hidden>›</button>
       <img id="lightboxImg" src="" alt="" />
       <p id="lightboxCaption"></p>
     </div>
