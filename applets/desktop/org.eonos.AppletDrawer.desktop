@@ -1,0 +1,16 @@
+[Desktop Entry]
+Name=Eon Applications Drawer
+Name[uk]=Меню програм Eon
+Comment=Slide-out 5-column application grid and launcher search
+Comment[uk]=Висувне меню програм із швидким пошуком
+Type=Application
+Exec=eon-applet-drawer
+Icon=org.eonos.AppletDrawer
+Terminal=false
+Categories=COSMIC;
+Keywords=COSMIC;Applet;Eon;Applications;Launcher;Drawer;
+NoDisplay=true
+X-CosmicApplet=true
+X-CosmicShrinkable=false
+X-CosmicHoverPopup=Auto
+X-OverflowPriority=10

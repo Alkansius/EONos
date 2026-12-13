@@ -102,6 +102,7 @@ chroot_exec apk add --no-cache \
     mesa-gl \
     mesa-vulkan-intel \
     mesa-vulkan-ati \
+    mesa-vulkan-swrast \
     libva \
     libva-utils \
     intel-media-driver \
@@ -134,6 +135,8 @@ chroot_exec apk add --no-cache \
     bluez \
     bluez-openrc \
     upower \
+    upower-udev \
+    power-profiles-daemon \
     pipewire \
     pipewire-pulse \
     pipewire-alsa \
@@ -141,7 +144,6 @@ chroot_exec apk add --no-cache \
     wireplumber \
     flatpak \
     xdg-desktop-portal \
-    xdg-desktop-portal-gnome \
     xdg-desktop-portal-gtk
 
 # ---------------------------------------------------------------------------
@@ -179,6 +181,7 @@ chmod 0644 "${ROOTFS}/etc/elogind/logind.conf"
 cat > "${ROOTFS}/etc/environment" <<'EOF'
 LANG=en_US.UTF-8
 MUSL_LOCPATH=/usr/share/i18n/locales/musl
+LIBSEAT_BACKEND=logind
 RUST_MIN_STACK=8388608
 MESA_SHADER_CACHE_MAX_SIZE=2G
 MOZ_ENABLE_WAYLAND=1
@@ -191,6 +194,7 @@ cat > "${ROOTFS}/etc/profile.d/99-eon-env.sh" <<'EOF'
 # Eon OS global runtime defaults for musl/Wayland/GPU shader caching.
 export LANG="${LANG:-en_US.UTF-8}"
 export MUSL_LOCPATH=/usr/share/i18n/locales/musl
+export LIBSEAT_BACKEND="${LIBSEAT_BACKEND:-logind}"
 export RUST_MIN_STACK=8388608
 export MESA_SHADER_CACHE_MAX_SIZE=2G
 export MOZ_ENABLE_WAYLAND=1
@@ -220,25 +224,21 @@ if [ -f "${ROOTFS}/etc/rc.conf" ]; then
     sed -i -E 's/^[#[:space:]]*rc_parallel=.*/rc_parallel="YES"/' "${ROOTFS}/etc/rc.conf"
     sed -i -E 's/^[#[:space:]]*rc_verbose=.*/rc_verbose="no"/' "${ROOTFS}/etc/rc.conf"
     sed -i -E 's/^[#[:space:]]*rc_cgroup_mode=.*/rc_cgroup_mode="unified"/' "${ROOTFS}/etc/rc.conf"
+    sed -i -E 's/^[#[:space:]]*unicode=.*/unicode="YES"/' "${ROOTFS}/etc/rc.conf"
     grep -q '^rc_parallel=' "${ROOTFS}/etc/rc.conf" || printf '\nrc_parallel="YES"\n' >> "${ROOTFS}/etc/rc.conf"
     grep -q '^rc_verbose=' "${ROOTFS}/etc/rc.conf" || printf 'rc_verbose="no"\n' >> "${ROOTFS}/etc/rc.conf"
     grep -q '^rc_cgroup_mode=' "${ROOTFS}/etc/rc.conf" || printf 'rc_cgroup_mode="unified"\n' >> "${ROOTFS}/etc/rc.conf"
+    grep -q '^unicode=' "${ROOTFS}/etc/rc.conf" || printf 'unicode="YES"\n' >> "${ROOTFS}/etc/rc.conf"
 else
     cat > "${ROOTFS}/etc/rc.conf" <<'EOF'
 rc_parallel="YES"
 rc_verbose="no"
 rc_cgroup_mode="unified"
+unicode="YES"
 EOF
 fi
 
 mkdir -p "${ROOTFS}/etc/conf.d"
-cat > "${ROOTFS}/etc/conf.d/gdm" <<'EOF'
-# Enforce strict OpenRC startup/shutdown ordering and fast cgroup teardown on reboot/poweroff.
-rc_need="dbus elogind polkit udev"
-rc_cgroup_cleanup="YES"
-rc_timeout_stopsec="5"
-EOF
-chmod 0644 "${ROOTFS}/etc/conf.d/gdm"
 
 cat > "${ROOTFS}/etc/conf.d/elogind" <<'EOF'
 # Eon OS elogind OpenRC limits: ensure cgroups/dbus ordering and fast shutdown teardown.
@@ -305,7 +305,7 @@ EOF
 chmod 0644 "${ROOTFS}/etc/sysctl.d/99-eon-security.conf"
 
 cat > "${ROOTFS}/etc/sysctl.d/99-eon-quiet.conf" <<'EOF'
-# Suppress runtime kernel console log output over Plymouth and GDM.
+# Suppress runtime kernel console log output over Plymouth and the display manager.
 kernel.printk = 0 0 0 0
 EOF
 chmod 0644 "${ROOTFS}/etc/sysctl.d/99-eon-quiet.conf"
@@ -506,7 +506,7 @@ description="Terminate Plymouth cleanly before display manager"
 
 depend() {
     after localmount bootmisc dbus elogind
-    before gdm display-manager
+    before display-manager
 }
 
 start() {
@@ -609,6 +609,53 @@ add_rc_service seedrng boot
 add_rc_service zram-init boot
 add_rc_service udev-postmount boot
 
+# Alpine 3.25 ships systemd units (not OpenRC init scripts) for upower and power-profiles-daemon.
+# Provide lightweight supervise-daemon services so org.freedesktop.UPower and
+# org.freedesktop.UPower.PowerProfiles are active before COSMIC Settings queries them.
+if [ -x "${ROOTFS}/usr/libexec/upowerd" ]; then
+    cat > "${ROOTFS}/etc/init.d/upower" <<'EOF'
+#!/sbin/openrc-run
+
+supervisor=supervise-daemon
+name="UPower Daemon"
+description="Daemon for power and battery management"
+command="/usr/libexec/upowerd"
+rc_timeout_stopsec="5"
+
+depend() {
+	need dbus localmount udev
+	after elogind polkit
+}
+
+start_pre() {
+	checkpath -d -m 0755 /var/lib/upower
+}
+EOF
+    chmod 0755 "${ROOTFS}/etc/init.d/upower"
+fi
+
+if [ -x "${ROOTFS}/usr/libexec/power-profiles-daemon" ]; then
+    cat > "${ROOTFS}/etc/init.d/power-profiles-daemon" <<'EOF'
+#!/sbin/openrc-run
+
+supervisor=supervise-daemon
+name="Power Profiles Daemon"
+description="Power profiles backend (org.freedesktop.UPower.PowerProfiles)"
+command="/usr/libexec/power-profiles-daemon"
+rc_timeout_stopsec="5"
+
+depend() {
+	need dbus localmount udev
+	after upower elogind polkit
+}
+
+start_pre() {
+	checkpath -d -m 0755 /var/lib/power-profiles-daemon
+}
+EOF
+    chmod 0755 "${ROOTFS}/etc/init.d/power-profiles-daemon"
+fi
+
 # default
 add_rc_service dbus default
 add_rc_service elogind default
@@ -619,13 +666,16 @@ add_rc_service plymouth-quit default
 if [ -x "${ROOTFS}/etc/init.d/upower" ]; then
     add_rc_service upower default
 fi
+if [ -x "${ROOTFS}/etc/init.d/power-profiles-daemon" ]; then
+    add_rc_service power-profiles-daemon default
+fi
 
 # shutdown
 add_rc_service killprocs shutdown
 add_rc_service savecache shutdown
 add_rc_service mount-ro shutdown
 
-# Silence OpenRC console output and keep tty1 clean for Plymouth -> GDM handoff.
+# Silence OpenRC console output and keep tty1 clean for Plymouth -> display manager handoff.
 mkdir -p "${ROOTFS}/usr/libexec"
 cat > "${ROOTFS}/usr/libexec/eon-openrc-quiet" <<'EOF'
 #!/bin/sh
@@ -648,7 +698,7 @@ cat > "${ROOTFS}/etc/inittab" <<'EOF'
 ::sysinit:/usr/libexec/eon-openrc-quiet boot
 ::wait:/usr/libexec/eon-openrc-quiet default
 
-# Keep tty1 clean for Plymouth/GDM; recovery shells remain available on Ctrl+Alt+F2..F6.
+# Keep tty1 clean for Plymouth and the display manager; recovery shells remain available on Ctrl+Alt+F2..F6.
 tty2::respawn:/sbin/getty 38400 tty2
 tty3::respawn:/sbin/getty 38400 tty3
 tty4::respawn:/sbin/getty 38400 tty4
@@ -711,7 +761,7 @@ cat > "${ROOTFS}/etc/xdg/autostart/eon-pipewire.desktop" <<'EOF'
 Type=Application
 Name=Eon PipeWire Audio Session
 Exec=/usr/libexec/eon-pipewire-start
-OnlyShowIn=GNOME;XFCE;KDE;LXQt;MATE;Cinnamon;
+OnlyShowIn=COSMIC;GNOME;XFCE;KDE;LXQt;MATE;Cinnamon;
 X-GNOME-Autostart-Phase=Initialization
 X-GNOME-Autostart-enabled=true
 NoDisplay=true
@@ -745,14 +795,17 @@ EOF
 chmod 0644 "${ROOTFS}/etc/polkit-1/rules.d/50-flatpak.rules"
 
 cat > "${ROOTFS}/etc/polkit-1/rules.d/51-network-power.rules" <<'EOF'
-/* Allow Eon OS desktop users to manage Wi-Fi, Bluetooth, and power actions seamlessly. */
+/* Allow Eon OS desktop users to manage Wi-Fi, Bluetooth, storage mounts, and power actions seamlessly. */
 polkit.addRule(function(action, subject) {
-    if ((subject.isInGroup("users") || subject.isInGroup("wheel") || subject.isInGroup("netdev")) && (
+    if ((subject.isInGroup("users") || subject.isInGroup("wheel") || subject.isInGroup("netdev") || subject.isInGroup("plugdev")) && (
         action.id.indexOf("org.freedesktop.NetworkManager.") === 0 ||
         action.id.indexOf("org.freedesktop.login1.") === 0 ||
         action.id.indexOf("org.freedesktop.upower.") === 0 ||
+        action.id.indexOf("org.freedesktop.UPower.") === 0 ||
+        action.id.indexOf("net.hadess.PowerProfiles.") === 0 ||
         action.id.indexOf("org.bluez.") === 0 ||
-        action.id.indexOf("org.freedesktop.rfkill.") === 0
+        action.id.indexOf("org.freedesktop.rfkill.") === 0 ||
+        action.id.indexOf("org.freedesktop.udisks2.") === 0
     )) {
         return polkit.Result.YES;
     }
@@ -914,7 +967,7 @@ chroot_exec gtk-update-icon-cache -f -t /usr/share/icons/hicolor
 rm -f "${ROOTFS}/etc/os-release"
 cat > "${ROOTFS}/etc/os-release" <<'EOF'
 NAME="Eon OS"
-PRETTY_NAME="Eon OS 1.0"
+PRETTY_NAME="Eon OS"
 ID=eon
 ID_LIKE=alpine
 VERSION_ID=1.0

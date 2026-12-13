@@ -76,8 +76,8 @@ STRINGS = {
         "install_start": "Install Eon OS",
         "install_now": "Erase & Install Now",
         "refresh": "Refresh",
-        "welcome_title": "Welcome to Eon OS 1.0",
-        "welcome_sub": "Fast, minimal, and hardened Alpine-based desktop powered by Linux 7.3, GNOME 51, and Limine.",
+        "welcome_title": "Welcome to Eon OS",
+        "welcome_sub": "Fast, minimal, and hardened Alpine-based desktop powered by Linux 7.3 and Limine.",
         "lang_label": "Installer Language",
         "region_title": "Region & Keyboard",
         "region_sub": "Choose your system language, timezone, and desktop keyboard layouts.",
@@ -133,8 +133,8 @@ STRINGS = {
         "install_start": "Встановити Eon OS",
         "install_now": "Очистити й встановити",
         "refresh": "Оновити",
-        "welcome_title": "Вітаємо в Eon OS 1.0",
-        "welcome_sub": "Швидка, мінімалістична й захищена система на базі Alpine Linux, ядра 7.3, GNOME 51 та завантажувача Limine.",
+        "welcome_title": "Вітаємо в Eon OS",
+        "welcome_sub": "Швидка, мінімалістична й захищена система на базі Alpine Linux, ядра 7.3 та завантажувача Limine.",
         "lang_label": "Мова інсталятора",
         "region_title": "Мова, часовий пояс і клавіатура",
         "region_sub": "Оберіть мову встановленої системи, часовий пояс та розкладки клавіатури.",
@@ -401,7 +401,7 @@ class EonInstallerWindow(Adw.ApplicationWindow):
 
         badges = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         badges.set_halign(Gtk.Align.CENTER)
-        for text in ("Alpine 3.25", "Linux 7.3", "GNOME 51", "Limine + ZRAM"):
+        for text in ("Alpine 3.25", "Linux 7.3", "Eon COSMIC", "Limine + ZRAM"):
             b = Gtk.Label(label=text)
             b.add_css_class("eon-badge")
             badges.append(b)

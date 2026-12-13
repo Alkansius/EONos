@@ -4,3 +4,4 @@ out/
 *.iso.sha256
 *.squashfs
 *.tar.gz
+applets/target/

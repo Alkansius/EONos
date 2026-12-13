@@ -1,0 +1,16 @@
+[Desktop Entry]
+Name=Eon Telemetry & Control Hub
+Name[uk]=Телеметрія та центр керування Eon
+Comment=Live battery, network, devices ring and quick control center
+Comment[uk]=Кільце стану, швидкі налаштування та живлення Eon OS
+Type=Application
+Exec=eon-applet-hub
+Icon=eon-os-logo
+Terminal=false
+Categories=COSMIC;
+Keywords=COSMIC;Applet;Eon;Clock;Control;Battery;Network;
+NoDisplay=true
+X-CosmicApplet=true
+X-CosmicShrinkable=true
+X-CosmicHoverPopup=Auto
+X-OverflowPriority=10

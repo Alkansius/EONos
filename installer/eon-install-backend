@@ -242,29 +242,83 @@ if [ -f "${TARGET}/etc/profile.d/99-eon-env.sh" ]; then
 fi
 
 case "$KEYBOARD" in
-    ua+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'ua')]" ;;
-    pl+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'pl')]" ;;
-    cz+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'cz')]" ;;
-    de+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'de')]" ;;
-    fr+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'fr')]" ;;
-    nl+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'nl')]" ;;
-    no+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'no')]" ;;
-    se+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'se')]" ;;
-    fi+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'fi')]" ;;
-    md+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'md')]" ;;
-    hu+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'hu')]" ;;
-    ge+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'ge')]" ;;
-    am+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'am')]" ;;
-    kz+us) XKB_SOURCES="[('xkb', 'us'), ('xkb', 'kz')]" ;;
-    *)     XKB_SOURCES="[('xkb', 'us')]" ;;
+    ua+us) SEC_KB="ua" ;;
+    pl+us) SEC_KB="pl" ;;
+    cz+us) SEC_KB="cz" ;;
+    de+us) SEC_KB="de" ;;
+    fr+us) SEC_KB="fr" ;;
+    nl+us) SEC_KB="nl" ;;
+    no+us) SEC_KB="no" ;;
+    se+us) SEC_KB="se" ;;
+    fi+us) SEC_KB="fi" ;;
+    md+us) SEC_KB="md" ;;
+    hu+us) SEC_KB="hu" ;;
+    ge+us) SEC_KB="ge" ;;
+    am+us) SEC_KB="am" ;;
+    kz+us) SEC_KB="kz" ;;
+    *)     SEC_KB="" ;;
 esac
 
-mkdir -p "${TARGET}/etc/dconf/db/local.d"
-cat > "${TARGET}/etc/dconf/db/local.d/01-eon-input" <<EOF
+if [ -n "$SEC_KB" ]; then
+    XKB_SOURCES="[('xkb', 'us'), ('xkb', '${SEC_KB}')]"
+    COSMIC_XKB_LAYOUT="us,${SEC_KB}"
+    COSMIC_XKB_VARIANT=","
+    COSMIC_XKB_OPTIONS='Some("grp:alt_shift_toggle")'
+else
+    XKB_SOURCES="[('xkb', 'us')]"
+    COSMIC_XKB_LAYOUT="us"
+    COSMIC_XKB_VARIANT=""
+    COSMIC_XKB_OPTIONS="None"
+fi
+
+write_cosmic_xkb_config() {
+    local cfg_root="$1"
+    mkdir -p "${cfg_root}/com.system76.CosmicComp/v1"
+    cat > "${cfg_root}/com.system76.CosmicComp/v1/xkb_config" <<EOF
+(
+    rules: "",
+    model: "pc105",
+    layout: "${COSMIC_XKB_LAYOUT}",
+    variant: "${COSMIC_XKB_VARIANT}",
+    options: ${COSMIC_XKB_OPTIONS},
+    repeat_delay: 600,
+    repeat_rate: 25,
+)
+EOF
+    chmod 0644 "${cfg_root}/com.system76.CosmicComp/v1/xkb_config"
+}
+
+write_installed_cosmic_favorites() {
+    local cfg_root="$1"
+    mkdir -p "${cfg_root}/com.system76.CosmicAppList/v1"
+    cat > "${cfg_root}/com.system76.CosmicAppList/v1/favorites" <<'EOF'
+[
+    "com.system76.CosmicFiles",
+    "com.system76.CosmicTerm",
+    "com.system76.CosmicStore",
+    "com.system76.CosmicSettings",
+]
+EOF
+    chmod 0644 "${cfg_root}/com.system76.CosmicAppList/v1/favorites"
+}
+
+if [ -x "${TARGET}/usr/bin/dconf" ]; then
+    mkdir -p "${TARGET}/etc/dconf/db/local.d"
+    cat > "${TARGET}/etc/dconf/db/local.d/01-eon-input" <<EOF
 [org/gnome/desktop/input-sources]
 sources=${XKB_SOURCES}
 EOF
-chmod 0644 "${TARGET}/etc/dconf/db/local.d/01-eon-input"
+    chmod 0644 "${TARGET}/etc/dconf/db/local.d/01-eon-input"
+fi
+
+if [ -d "${TARGET}/usr/share/cosmic" ] || [ -d "${TARGET}/etc/skel/.config/cosmic" ]; then
+    write_cosmic_xkb_config "${TARGET}/usr/share/cosmic"
+    write_cosmic_xkb_config "${TARGET}/etc/skel/.config/cosmic"
+    write_installed_cosmic_favorites "${TARGET}/etc/skel/.config/cosmic"
+    if [ -d "${TARGET}/var/lib/cosmic-greeter" ]; then
+        write_cosmic_xkb_config "${TARGET}/var/lib/cosmic-greeter/.config/cosmic"
+    fi
+fi
 
 # Remove Live-only installer shortcuts, polkit override, and live initramfs hook.
 rm -f \
@@ -283,7 +337,7 @@ mount -t proc proc "${TARGET}/proc"
 mount -t sysfs sysfs "${TARGET}/sys"
 mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs "${TARGET}/run"
 
-# Ensure /etc/machine-id exists for dbus, elogind, and GDM on first disk boot.
+# Ensure /etc/machine-id exists for dbus, elogind, and display manager on first disk boot.
 chroot_target dbus-uuidgen --ensure=/etc/machine-id
 
 # Ensure OpenRC root/fsck services are enabled in boot runlevel.
@@ -317,11 +371,26 @@ fi
 
 printf '%s:%s\nroot:%s\n' "$USERNAME" "$PASSWORD" "$PASSWORD" | chroot_target chpasswd
 
+if [ -d "${TARGET}/usr/share/cosmic" ] || [ -d "${TARGET}/home/${USERNAME}/.config/cosmic" ]; then
+    write_cosmic_xkb_config "${TARGET}/home/${USERNAME}/.config/cosmic"
+    write_installed_cosmic_favorites "${TARGET}/home/${USERNAME}/.config/cosmic"
+    chroot_target chown -R "${USERNAME}:${USERNAME}" "/home/${USERNAME}"
+fi
+
+if [ -d "${TARGET}/var/lib/cosmic-greeter" ] && chroot_target id -u cosmic-greeter >/dev/null 2>&1; then
+    chroot_target chown -R cosmic-greeter:cosmic-greeter /var/lib/cosmic-greeter
+fi
+
+SESSION_NAME="cosmic"
+if [ ! -f "${TARGET}/usr/share/wayland-sessions/cosmic.desktop" ] && [ -f "${TARGET}/usr/share/wayland-sessions/gnome.desktop" ]; then
+    SESSION_NAME="gnome"
+fi
+
 mkdir -p "${TARGET}/var/lib/AccountsService/users"
 cat > "${TARGET}/var/lib/AccountsService/users/${USERNAME}" <<EOF
 [User]
 Language=${LOCALE}
-XSession=gnome
+XSession=${SESSION_NAME}
 SystemAccount=false
 EOF
 chmod 0644 "${TARGET}/var/lib/AccountsService/users/${USERNAME}"
@@ -498,7 +567,9 @@ EOF
 KVER="$(basename "$(find "${TARGET}/lib/modules" -mindepth 1 -maxdepth 1 -type d | head -n1)")"
 [ -n "$KVER" ] || { echo "ERROR: Kernel modules directory not found in target." >&2; exit 1; }
 
-chroot_target dconf update
+if [ -x "${TARGET}/usr/bin/dconf" ]; then
+    chroot_target dconf update
+fi
 chroot_target mkinitfs -C zstd \
     -c /etc/mkinitfs/mkinitfs.conf \
     -i /usr/share/mkinitfs/initramfs-eon-disk \

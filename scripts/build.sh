@@ -18,7 +18,7 @@ Usage: sudo $0 [OPTIONS]
 Build a modular Eon OS Live ISO based on Alpine Linux 3.25.
 
 Options:
-  --edition=<name>   Desktop edition to build (default: gnome)
+  --edition=<name>   Desktop edition to build (default: cosmic)
   --clean            Wipe and re-extract ${ROOTFS_TARBALL} into ${ROOTFS}
   --skip-iso         Build base + edition rootfs only; skip ISO packaging
   --iso-only         Skip stages 01 & 02; rebuild initramfs and ISO from existing ${ROOTFS}

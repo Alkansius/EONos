@@ -1,0 +1,14 @@
+(
+    base: "#37C7C9FF",
+    hover: "#4AD4D6FF",
+    pressed: "#268C8EFF",
+    selected: "#4AD4D6FF",
+    selected_text: "#37C7C9FF",
+    focus: "#37C7C9FF",
+    divider: "#000000FF",
+    on: "#000000FF",
+    disabled: "#37C7C9FF",
+    on_disabled: "#1E6668FF",
+    border: "#37C7C9FF",
+    disabled_border: "#37C7C980",
+)
