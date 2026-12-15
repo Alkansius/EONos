@@ -148,6 +148,7 @@ chroot_exec apk add --no-cache \
     upower \
     upower-udev \
     power-profiles-daemon \
+    accountsservice \
     pipewire \
     pipewire-pulse \
     pipewire-alsa \
@@ -740,6 +741,31 @@ EOF
     chmod 0755 "${ROOTFS}/etc/init.d/power-profiles-daemon"
 fi
 
+if [ -x "${ROOTFS}/usr/libexec/accounts-daemon" ]; then
+    cat > "${ROOTFS}/etc/init.d/accounts-daemon" <<'EOF'
+#!/sbin/openrc-run
+
+supervisor=supervise-daemon
+name="AccountsService Daemon"
+description="D-Bus interface for user accounts and profile avatars (org.freedesktop.Accounts)"
+command="/usr/libexec/accounts-daemon"
+rc_timeout_stopsec="5"
+
+depend() {
+	need dbus localmount
+	after elogind polkit
+	before cosmic-greeter-daemon cosmic-greeter
+}
+
+start_pre() {
+	checkpath -d -m 0775 /var/lib/AccountsService
+	checkpath -d -m 0775 /var/lib/AccountsService/icons
+	checkpath -d -m 0700 /var/lib/AccountsService/users
+}
+EOF
+    chmod 0755 "${ROOTFS}/etc/init.d/accounts-daemon"
+fi
+
 # default
 add_rc_service dbus default
 add_rc_service elogind default
@@ -752,6 +778,9 @@ if [ -x "${ROOTFS}/etc/init.d/upower" ]; then
 fi
 if [ -x "${ROOTFS}/etc/init.d/power-profiles-daemon" ]; then
     add_rc_service power-profiles-daemon default
+fi
+if [ -x "${ROOTFS}/etc/init.d/accounts-daemon" ]; then
+    add_rc_service accounts-daemon default
 fi
 
 # shutdown

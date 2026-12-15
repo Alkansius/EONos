@@ -410,7 +410,7 @@ sync_system_files_from_repo() {
 
     # Sync hardware support packages, udev backlight/hwdb rules, and OpenRC coldplug/NM ordering.
     missing_hw=""
-    for hw_pkg in brightnessctl brightnessctl-udev eudev-hwids hwdata iw libinput libinput-udev networkmanager-cli networkmanager-tui pciutils usbutils; do
+    for hw_pkg in accountsservice brightnessctl brightnessctl-udev eudev-hwids hwdata iw libinput libinput-udev networkmanager-cli networkmanager-tui pciutils usbutils; do
         apk info -e "$hw_pkg" >/dev/null 2>&1 || missing_hw="${missing_hw} ${hw_pkg}"
     done
     if [ -n "$missing_hw" ]; then
@@ -493,6 +493,40 @@ EOF_HW_INIT
     if command -v rc-update >/dev/null 2>&1; then
         rc-update add sysfs sysinit >/dev/null 2>&1 || true
         rc-update add eon-hw-ready boot >/dev/null 2>&1 || true
+    fi
+
+    if [ -x /usr/libexec/accounts-daemon ]; then
+        cat > /etc/init.d/accounts-daemon <<'EOF_ACCOUNTS'
+#!/sbin/openrc-run
+
+supervisor=supervise-daemon
+name="AccountsService Daemon"
+description="D-Bus interface for user accounts and profile avatars (org.freedesktop.Accounts)"
+command="/usr/libexec/accounts-daemon"
+rc_timeout_stopsec="5"
+
+depend() {
+    need dbus localmount
+    after elogind polkit
+    before cosmic-greeter-daemon cosmic-greeter
+}
+
+start_pre() {
+    checkpath -d -m 0775 /var/lib/AccountsService
+    checkpath -d -m 0775 /var/lib/AccountsService/icons
+    checkpath -d -m 0700 /var/lib/AccountsService/users
+}
+EOF_ACCOUNTS
+        chmod 0755 /etc/init.d/accounts-daemon
+        mkdir -p /var/lib/AccountsService/icons /var/lib/AccountsService/users
+        chmod 0775 /var/lib/AccountsService /var/lib/AccountsService/icons
+        chmod 0700 /var/lib/AccountsService/users
+        if command -v rc-update >/dev/null 2>&1; then
+            rc-update add accounts-daemon default >/dev/null 2>&1 || true
+        fi
+        if command -v rc-service >/dev/null 2>&1 && rc-service dbus status >/dev/null 2>&1; then
+            rc-service accounts-daemon status >/dev/null 2>&1 || rc-service accounts-daemon start >/dev/null 2>&1 || true
+        fi
     fi
 
     if command -v udevadm >/dev/null 2>&1; then
