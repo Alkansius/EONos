@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""Set 125% (1.25) default Wayland display scaling on first COSMIC login."""
+
+from __future__ import annotations
+
+import os
+import re
+import stat
+import subprocess
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+DEFAULT_SCALE = 1.25
+WAIT_TIMEOUT_SECS = 20.0
+POLL_INTERVAL_SECS = 0.4
+
+
+@dataclass
+class OutputInfo:
+    """Display output metadata parsed from `cosmic-randr list --kdl`."""
+
+    name: str
+    enabled: bool = True
+    scale: float = 1.0
+    width: int | None = None
+    height: int | None = None
+    refresh: str | None = None
+
+
+def resolve_sentinel_path(state_home: str | Path | None = None) -> Path:
+    if state_home is not None:
+        base = Path(state_home)
+    else:
+        env_state = os.environ.get("XDG_STATE_HOME", "").strip()
+        base = Path(env_state) if env_state else Path.home() / ".local" / "state"
+    return base / "eon-default-scale.done"
+
+
+def normalize_refresh_hz(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    try:
+        hz = float(raw)
+    except ValueError:
+        return None
+    if hz > 1000.0:
+        hz /= 1000.0
+    if hz < 10.0 or hz > 1000.0:
+        return None
+    return f"{hz:.3f}"
+
+
+def _parse_bool_flag(text: str, key: str) -> bool | None:
+    match = re.search(rf"\b{re.escape(key)}(?:=|\s+)(#?(?:true|false))\b", text)
+    if not match:
+        return None
+    return match.group(1).lstrip("#").lower() == "true"
+
+
+def parse_randr_kdl(kdl_text: str) -> list[OutputInfo]:
+    """Parse `cosmic-randr list --kdl` output blocks into OutputInfo entries."""
+    outputs: list[OutputInfo] = []
+    cur: OutputInfo | None = None
+    depth = 0
+    best_rank = -1  # 2 = current, 1 = preferred, 0 = first fallback
+
+    def finish_output() -> None:
+        nonlocal cur, best_rank
+        if cur is not None:
+            outputs.append(cur)
+        cur = None
+        best_rank = -1
+
+    for raw_line in kdl_text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("//"):
+            continue
+
+        if cur is None:
+            out_match = re.match(r'^output\s+"([^"]+)"', line)
+            if out_match:
+                cur = OutputInfo(name=out_match.group(1))
+                enabled_val = _parse_bool_flag(line, "enabled")
+                if enabled_val is not None:
+                    cur.enabled = enabled_val
+                depth = line.count("{") - line.count("}")
+                if depth <= 0:
+                    finish_output()
+            continue
+
+        enabled_val = _parse_bool_flag(line, "enabled")
+        if enabled_val is not None:
+            cur.enabled = enabled_val
+
+        scale_match = re.match(r"^scale(?:=|\s+)([0-9]+(?:\.[0-9]+)?)\b", line)
+        if scale_match:
+            try:
+                cur.scale = float(scale_match.group(1))
+            except ValueError:
+                pass
+
+        mode_match = re.match(
+            r"^mode\s+(\d+)\s+(\d+)(?:\s+([0-9]+(?:\.[0-9]+)?))?", line
+        )
+        if mode_match:
+            w = int(mode_match.group(1))
+            h = int(mode_match.group(2))
+            hz = normalize_refresh_hz(mode_match.group(3))
+            is_cur = _parse_bool_flag(line, "current") is True
+            is_pref = _parse_bool_flag(line, "preferred") is True
+            rank = 2 if is_cur else (1 if is_pref else 0)
+            if rank > best_rank:
+                best_rank = rank
+                cur.width = w
+                cur.height = h
+                cur.refresh = hz
+
+        depth += line.count("{") - line.count("}")
+        if depth <= 0:
+            finish_output()
+
+    finish_output()
+    return outputs
+
+
+def discover_wayland_displays(runtime_dir: str | Path | None = None) -> list[str]:
+    """Return candidate WAYLAND_DISPLAY names starting with the active env var."""
+    candidates: list[str] = []
+    env_disp = os.environ.get("WAYLAND_DISPLAY", "").strip()
+    if env_disp:
+        candidates.append(env_disp)
+
+    rt = Path(runtime_dir) if runtime_dir is not None else Path(os.environ.get("XDG_RUNTIME_DIR", ""))
+    if rt and rt.is_dir():
+        try:
+            for item in sorted(rt.iterdir()):
+                name = item.name
+                if not name.startswith("wayland-") or name.endswith(".lock"):
+                    continue
+                if name in candidates:
+                    continue
+                try:
+                    mode = item.stat().st_mode
+                    if stat.S_ISSOCK(mode):
+                        candidates.append(name)
+                except OSError:
+                    continue
+        except OSError:
+            pass
+
+    return candidates or ["wayland-0"]
+
+
+def _default_runner(args: list[str], display: str) -> tuple[int, str]:
+    env = dict(os.environ)
+    env["WAYLAND_DISPLAY"] = display
+    try:
+        proc = subprocess.run(
+            args,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=5.0,
+        )
+        return proc.returncode, proc.stdout
+    except (OSError, subprocess.SubprocessError):
+        return 1, ""
+
+
+def apply_default_scale(
+    *,
+    target_scale: float | None = None,
+    state_home: str | Path | None = None,
+    runtime_dir: str | Path | None = None,
+    runner: Callable[[list[str], str], tuple[int, str]] | None = None,
+    max_wait_secs: float = WAIT_TIMEOUT_SECS,
+    poll_interval_secs: float = POLL_INTERVAL_SECS,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    time_fn: Callable[[], float] = time.monotonic,
+) -> int:
+    """Apply 1.25 scale to 100%-scaled displays once on first login."""
+    sentinel = resolve_sentinel_path(state_home)
+    if sentinel.is_file():
+        return 0
+
+    if target_scale is None:
+        raw_env = os.environ.get("EON_DEFAULT_SCALE", "").strip()
+        try:
+            scale_val = float(raw_env) if raw_env else DEFAULT_SCALE
+        except ValueError:
+            scale_val = DEFAULT_SCALE
+    else:
+        scale_val = target_scale
+
+    exec_cmd = runner if runner is not None else _default_runner
+    scale_arg = f"{scale_val:g}"
+
+    deadline = time_fn() + max_wait_secs
+    active_display: str | None = None
+    outputs: list[OutputInfo] = []
+
+    while True:
+        for disp in discover_wayland_displays(runtime_dir):
+            rc, stdout = exec_cmd(["cosmic-randr", "list", "--kdl"], disp)
+            if rc == 0 and stdout.strip():
+                parsed = [out for out in parse_randr_kdl(stdout) if out.enabled]
+                if parsed:
+                    active_display = disp
+                    outputs = parsed
+                    break
+        if outputs or time_fn() >= deadline:
+            break
+        sleep_fn(poll_interval_secs)
+
+    if not outputs or active_display is None:
+        return 1
+
+    all_ok = True
+    for out in outputs:
+        # Leave HiDPI or already custom-scaled displays untouched.
+        if not (0.99 <= out.scale <= 1.01):
+            continue
+        if out.width is None or out.height is None:
+            continue
+
+        base_cmd = [
+            "cosmic-randr",
+            "mode",
+            out.name,
+            str(out.width),
+            str(out.height),
+        ]
+        if out.refresh:
+            cmd = [*base_cmd, "--refresh", out.refresh, "--scale", scale_arg]
+            rc, _ = exec_cmd(cmd, active_display)
+            if rc == 0:
+                continue
+
+        rc, _ = exec_cmd([*base_cmd, "--scale", scale_arg], active_display)
+        if rc != 0:
+            all_ok = False
+
+    if all_ok:
+        try:
+            sentinel.parent.mkdir(parents=True, exist_ok=True)
+            sentinel.write_text(f"{scale_arg}\n", encoding="utf-8")
+        except OSError:
+            pass
+        return 0
+    return 1
+
+
+def main() -> int:
+    return apply_default_scale()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

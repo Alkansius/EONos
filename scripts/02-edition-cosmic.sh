@@ -400,9 +400,16 @@ if [ -d /usr/libexec/eon-shims ]; then
     export PATH="/usr/libexec/eon-shims:${PATH}"
 fi
 
+if [ -x /usr/libexec/eon-default-scale ]; then
+    (/usr/libexec/eon-default-scale >/dev/null 2>&1 &)
+fi
+
 exec /usr/bin/start-cosmic "$@"
 EOF
 chmod 0755 "${ROOTFS}/usr/libexec/eon-start-cosmic"
+
+[ -f "${SCRIPT_DIR}/eon-default-scale" ] || die "Missing display scale helper: ${SCRIPT_DIR}/eon-default-scale"
+install -m 0755 "${SCRIPT_DIR}/eon-default-scale" "${ROOTFS}/usr/libexec/eon-default-scale"
 
 COSMIC_DESKTOP="${ROOTFS}/usr/share/wayland-sessions/cosmic.desktop"
 [ -f "$COSMIC_DESKTOP" ] || die "Missing Wayland session file: ${COSMIC_DESKTOP}"

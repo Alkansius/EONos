@@ -468,6 +468,22 @@ EOF_LOCK_SHIM
         fi
     fi
 
+    if [ -f "${src}/scripts/eon-default-scale" ]; then
+        mkdir -p /usr/libexec
+        install -m 0755 "${src}/scripts/eon-default-scale" /usr/libexec/eon-default-scale
+        if [ -f /usr/libexec/eon-start-cosmic ] && ! grep -q '/usr/libexec/eon-default-scale' /usr/libexec/eon-start-cosmic; then
+            awk '
+                /exec \/usr\/bin\/start-cosmic/ {
+                    print "if [ -x /usr/libexec/eon-default-scale ]; then"
+                    print "    (/usr/libexec/eon-default-scale >/dev/null 2>&1 &)"
+                    print "fi"
+                }
+                { print }
+            ' /usr/libexec/eon-start-cosmic > "${WORK_DIR}/eon-start-cosmic-scale"
+            install -m 0755 "${WORK_DIR}/eon-start-cosmic-scale" /usr/libexec/eon-start-cosmic
+        fi
+    fi
+
     if [ -d "${src}/wallpapers" ]; then
         mkdir -p /usr/share/backgrounds/eon
         cp -af "${src}/wallpapers/." /usr/share/backgrounds/eon/

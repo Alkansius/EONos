@@ -14,7 +14,9 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("Gdk", "4.0")
-from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
+gi.require_version("Gsk", "4.0")
+gi.require_version("Graphene", "1.0")
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Graphene, Gsk, Gtk  # noqa: E402
 
 APP_ID = "org.eonos.Installer"
 BACKEND_PATH = "/usr/libexec/eon-install-backend"
@@ -277,6 +279,50 @@ def discover_disks() -> list[dict]:
     return disks
 
 
+class DoneBadgePaintable(GObject.Object, Gdk.Paintable):
+    """Crisp vector Obsidian+Cyan completion badge independent of icon themes or SVG sandboxes."""
+
+    SIZE = 92
+
+    def do_get_intrinsic_width(self) -> int:
+        return self.SIZE
+
+    def do_get_intrinsic_height(self) -> int:
+        return self.SIZE
+
+    def do_snapshot(self, snapshot: Gdk.Snapshot, width: float, height: float) -> None:
+        size = min(width, height)
+        if size <= 0.0:
+            return
+        cx = width * 0.5
+        cy = height * 0.5
+        radius = size * 0.44
+        rect = Graphene.Rect().init(cx - radius, cy - radius, radius * 2.0, radius * 2.0)
+        rounded = Gsk.RoundedRect()
+        rounded.init_from_rect(rect, radius)
+
+        snapshot.push_rounded_clip(rounded)
+        fill_col = Gdk.RGBA()
+        fill_col.parse("rgba(0, 229, 255, 0.14)")
+        snapshot.append_color(fill_col, rect)
+        snapshot.pop()
+
+        ring_col = Gdk.RGBA()
+        ring_col.parse("#37C7C9")
+        snapshot.append_border(rounded, [max(2.0, size * 0.036)] * 4, [ring_col] * 4)
+
+        pb = Gsk.PathBuilder()
+        pb.move_to(cx - size * 0.18, cy + size * 0.01)
+        pb.line_to(cx - size * 0.04, cy + size * 0.15)
+        pb.line_to(cx + size * 0.21, cy - size * 0.14)
+        stroke = Gsk.Stroke.new(max(3.0, size * 0.075))
+        stroke.set_line_cap(Gsk.LineCap.ROUND)
+        stroke.set_line_join(Gsk.LineJoin.ROUND)
+        check_col = Gdk.RGBA()
+        check_col.parse("#6AF2F4")
+        snapshot.append_stroke(pb.to_path(), stroke, check_col)
+
+
 class EonInstallerWindow(Adw.ApplicationWindow):
     def __init__(self, app: Adw.Application):
         super().__init__(application=app)
@@ -375,8 +421,9 @@ class EonInstallerWindow(Adw.ApplicationWindow):
         box.set_halign(Gtk.Align.CENTER)
 
         logo_path = find_asset(
-            "/usr/share/pixmaps/eon-os-logo.svg",
             "/usr/share/pixmaps/eon-os-logo.png",
+            "../Logo.png",
+            "/usr/share/pixmaps/eon-os-logo.svg",
             "../Logo.svg",
         )
         if logo_path:
@@ -517,7 +564,11 @@ class EonInstallerWindow(Adw.ApplicationWindow):
 
         warn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         warn_box.add_css_class("eon-warning-card")
-        warn_icon = Gtk.Image.new_from_icon_name("dialog-warning-symbolic")
+        display = Gdk.Display.get_default()
+        warn_icon_name = "dialog-warning-symbolic"
+        if display is not None and not Gtk.IconTheme.get_for_display(display).has_icon(warn_icon_name):
+            warn_icon_name = "dialog-information-symbolic"
+        warn_icon = Gtk.Image.new_from_icon_name(warn_icon_name)
         warn_box.append(warn_icon)
         self.disk_warn_lbl = Gtk.Label(xalign=0)
         self.disk_warn_lbl.set_wrap(True)
@@ -667,7 +718,7 @@ class EonInstallerWindow(Adw.ApplicationWindow):
         box.set_halign(Gtk.Align.CENTER)
 
         self.done_status = Adw.StatusPage()
-        self.done_status.set_icon_name("emblem-ok-symbolic")
+        self.done_status.set_paintable(DoneBadgePaintable())
         box.append(self.done_status)
 
         btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)

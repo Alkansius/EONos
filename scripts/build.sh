@@ -168,7 +168,11 @@ if [ "$SKIP_ISO" -eq 0 ]; then
     step "Stage 03: Running hybrid Live ISO packaging (${ISO_SCRIPT})"
     bash "$ISO_SCRIPT"
 
-    ISO_OUT="${OUT_DIR}/eon-os-${EDITION}.iso"
+    if [ "$EDITION" = "cosmic" ]; then
+        ISO_OUT="${OUT_DIR}/eon-os.iso"
+    else
+        ISO_OUT="${OUT_DIR}/eon-os-${EDITION}.iso"
+    fi
     step "Eon OS build complete"
     if [ -f "$ISO_OUT" ]; then
         ISO_SIZE="$(du -h "$ISO_OUT" | awk '{print $1}')"

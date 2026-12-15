@@ -45,19 +45,19 @@ sudo ./scripts/build.sh --edition=cosmic --clean
 Useful flags:
 - `--clean` — Re-extract the Alpine minirootfs archive before building
 - `--skip-iso` — Build the chroot rootfs without packaging the ISO
-- `--iso-only` — Rebuild `initramfs` and `out/eon-os-cosmic.iso` from the existing `build/rootfs`
+- `--iso-only` — Rebuild `initramfs` and `out/eon-os.iso` from the existing `build/rootfs`
 
 ## Testing in QEMU
 
 ```bash
 # BIOS
 qemu-system-x86_64 -enable-kvm -m 4096 -smp 4 -vga virtio -display gtk,gl=on \
-  -cdrom out/eon-os-cosmic.iso -boot d
+  -cdrom out/eon-os.iso -boot d
 
 # UEFI
 qemu-system-x86_64 -enable-kvm -m 4096 -smp 4 -bios /usr/share/ovmf/OVMF.fd \
   -vga virtio -display gtk,gl=on \
-  -cdrom out/eon-os-cosmic.iso -boot d
+  -cdrom out/eon-os.iso -boot d
 ```
 
 Default Live credentials: user `eon` (password `eon`, `doas` enabled) and recovery `root` (password `eon`).

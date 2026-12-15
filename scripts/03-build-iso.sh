@@ -10,7 +10,11 @@ source "${SCRIPT_DIR}/lib/common.sh"
 
 require_root "$@"
 
-ISO_OUT="${OUT_DIR}/eon-os-${EDITION}.iso"
+if [ "$EDITION" = "cosmic" ]; then
+    ISO_OUT="${OUT_DIR}/eon-os.iso"
+else
+    ISO_OUT="${OUT_DIR}/eon-os-${EDITION}.iso"
+fi
 
 # ---------------------------------------------------------------------------
 # 1. Install Custom Live Overlay initramfs Hook & Rebuild initramfs
