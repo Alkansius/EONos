@@ -908,7 +908,7 @@ EOF
 chmod 0644 "${ROOTFS}/etc/polkit-1/rules.d/50-flatpak.rules"
 
 cat > "${ROOTFS}/etc/polkit-1/rules.d/51-network-power.rules" <<'EOF'
-/* Allow Eon OS desktop users to manage Wi-Fi, Bluetooth, storage mounts, and power actions seamlessly. */
+/* Allow Eon OS desktop users and greeter session to manage network, Bluetooth, storage, and power actions seamlessly. */
 polkit.addRule(function(action, subject) {
     if ((subject.isInGroup("users") || subject.isInGroup("wheel") || subject.isInGroup("netdev") || subject.isInGroup("plugdev")) && (
         action.id.indexOf("org.freedesktop.NetworkManager.") === 0 ||
@@ -919,6 +919,13 @@ polkit.addRule(function(action, subject) {
         action.id.indexOf("org.bluez.") === 0 ||
         action.id.indexOf("org.freedesktop.rfkill.") === 0 ||
         action.id.indexOf("org.freedesktop.udisks2.") === 0
+    )) {
+        return polkit.Result.YES;
+    }
+    if (subject.user === "cosmic-greeter" && (
+        action.id.indexOf("org.freedesktop.login1.power-off") === 0 ||
+        action.id.indexOf("org.freedesktop.login1.reboot") === 0 ||
+        action.id.indexOf("org.freedesktop.login1.suspend") === 0
     )) {
         return polkit.Result.YES;
     }

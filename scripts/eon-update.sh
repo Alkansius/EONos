@@ -374,6 +374,68 @@ sync_system_files_from_repo() {
         install -m 0644 "${src}/assets/eon-apps-button.png" /usr/share/icons/hicolor/128x128/apps/org.eonos.AppletDrawer.png
     fi
 
+    if [ -d "${src}/greeter" ]; then
+        mkdir -p /usr/libexec /usr/share/eon-greeter
+        [ -f "${src}/greeter/eon-greeter" ] && install -m 0755 "${src}/greeter/eon-greeter" /usr/libexec/eon-greeter
+        [ -f "${src}/greeter/style.css" ] && install -m 0644 "${src}/greeter/style.css" /usr/share/eon-greeter/style.css
+        cat > /usr/libexec/eon-cosmic-greeter-start <<'EOF_GREETER_START'
+#!/bin/sh
+# Eon OS Wayland greeter wrapper: launches custom GTK4 eon-greeter inside Cage
+# (falling back to cosmic-comp cosmic-greeter if Cage/greeter are absent).
+
+if [ -f /etc/environment ]; then
+    set -a
+    # shellcheck disable=SC1091
+    . /etc/environment
+    set +a
+fi
+
+export LIBSEAT_BACKEND="${LIBSEAT_BACKEND:-logind}"
+export WLR_LIBINPUT_NO_DEVICES="${WLR_LIBINPUT_NO_DEVICES:-1}"
+export GDK_BACKEND=wayland
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-COSMIC}"
+export XCURSOR_THEME="${XCURSOR_THEME:-breeze_cursors}"
+export XCURSOR_SIZE="${XCURSOR_SIZE:-20}"
+export GTK_THEME="Adwaita:dark"
+export MUSL_LOCPATH="${MUSL_LOCPATH:-/usr/share/i18n/locales/musl}"
+export RUST_MIN_STACK="${RUST_MIN_STACK:-8388608}"
+
+XKB_FILE="/var/lib/cosmic-greeter/.config/cosmic/com.system76.CosmicComp/v1/xkb_config"
+[ -f "$XKB_FILE" ] || XKB_FILE="/usr/share/cosmic/com.system76.CosmicComp/v1/xkb_config"
+if [ -f "$XKB_FILE" ]; then
+    _lay="$(sed -n 's/^[[:space:]]*layout:[[:space:]]*"\([^"]*\)".*/\1/p' "$XKB_FILE" | head -n 1)"
+    _var="$(sed -n 's/^[[:space:]]*variant:[[:space:]]*"\([^"]*\)".*/\1/p' "$XKB_FILE" | head -n 1)"
+    _opt="$(sed -n 's/^[[:space:]]*options:[[:space:]]*Some("\([^"]*\)").*/\1/p' "$XKB_FILE" | head -n 1)"
+    [ -n "$_lay" ] && export XKB_DEFAULT_LAYOUT="$_lay"
+    [ -n "$_var" ] && export XKB_DEFAULT_VARIANT="$_var"
+    [ -n "$_opt" ] && export XKB_DEFAULT_OPTIONS="$_opt"
+fi
+export XKB_DEFAULT_LAYOUT="${XKB_DEFAULT_LAYOUT:-us,ua}"
+export XKB_DEFAULT_OPTIONS="${XKB_DEFAULT_OPTIONS:-grp:alt_shift_toggle}"
+
+if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -w /run/cosmic-greeter ]; then
+    export XDG_RUNTIME_DIR="/run/cosmic-greeter"
+fi
+
+rm -rf /run/cosmic-greeter/cosmic/com.system76.CosmicSettingsDaemon/v1/* >/dev/null 2>&1 || true
+[ -t 1 ] && printf '\033[2J\033[H\033[?25l' 2>/dev/null || true
+
+if [ -x /usr/bin/cage ] && [ -x /usr/libexec/eon-greeter ]; then
+    if [ -w /run/cosmic-greeter ]; then
+        exec /usr/bin/cage -s -d -m last -- /usr/libexec/eon-greeter >>/run/cosmic-greeter/greeter.log 2>&1
+    fi
+    exec /usr/bin/cage -s -d -m last -- /usr/libexec/eon-greeter >/dev/null 2>&1
+fi
+
+if [ -w /run/cosmic-greeter ]; then
+    exec /usr/bin/cosmic-comp cosmic-greeter >>/run/cosmic-greeter/greeter.log 2>&1
+fi
+exec /usr/bin/cosmic-comp cosmic-greeter >/dev/null 2>&1
+EOF_GREETER_START
+        chmod 0755 /usr/libexec/eon-cosmic-greeter-start
+    fi
+
     if [ -d "${src}/wallpapers" ]; then
         mkdir -p /usr/share/backgrounds/eon
         cp -af "${src}/wallpapers/." /usr/share/backgrounds/eon/
@@ -410,7 +472,7 @@ sync_system_files_from_repo() {
 
     # Sync hardware support packages, udev backlight/hwdb rules, and OpenRC coldplug/NM ordering.
     missing_hw=""
-    for hw_pkg in accountsservice brightnessctl brightnessctl-udev eudev-hwids hwdata iw libinput libinput-udev networkmanager-cli networkmanager-tui pciutils usbutils; do
+    for hw_pkg in accountsservice brightnessctl brightnessctl-udev cage eudev-hwids hwdata iw libinput libinput-udev networkmanager-cli networkmanager-tui pciutils usbutils; do
         apk info -e "$hw_pkg" >/dev/null 2>&1 || missing_hw="${missing_hw} ${hw_pkg}"
     done
     if [ -n "$missing_hw" ]; then
@@ -419,7 +481,32 @@ sync_system_files_from_repo() {
         apk add --no-cache $missing_hw >/dev/null 2>&1 || true
     fi
 
-    mkdir -p /etc/udev/rules.d /etc/NetworkManager/conf.d /etc/conf.d /etc/init.d
+    mkdir -p /etc/udev/rules.d /etc/NetworkManager/conf.d /etc/conf.d /etc/init.d /etc/polkit-1/rules.d
+    cat > /etc/polkit-1/rules.d/51-network-power.rules <<'EOF_POLKIT'
+/* Allow Eon OS desktop users and greeter session to manage network, Bluetooth, storage, and power actions seamlessly. */
+polkit.addRule(function(action, subject) {
+    if ((subject.isInGroup("users") || subject.isInGroup("wheel") || subject.isInGroup("netdev") || subject.isInGroup("plugdev")) && (
+        action.id.indexOf("org.freedesktop.NetworkManager.") === 0 ||
+        action.id.indexOf("org.freedesktop.login1.") === 0 ||
+        action.id.indexOf("org.freedesktop.upower.") === 0 ||
+        action.id.indexOf("org.freedesktop.UPower.") === 0 ||
+        action.id.indexOf("net.hadess.PowerProfiles.") === 0 ||
+        action.id.indexOf("org.bluez.") === 0 ||
+        action.id.indexOf("org.freedesktop.rfkill.") === 0 ||
+        action.id.indexOf("org.freedesktop.udisks2.") === 0
+    )) {
+        return polkit.Result.YES;
+    }
+    if (subject.user === "cosmic-greeter" && (
+        action.id.indexOf("org.freedesktop.login1.power-off") === 0 ||
+        action.id.indexOf("org.freedesktop.login1.reboot") === 0 ||
+        action.id.indexOf("org.freedesktop.login1.suspend") === 0
+    )) {
+        return polkit.Result.YES;
+    }
+});
+EOF_POLKIT
+    chmod 0644 /etc/polkit-1/rules.d/51-network-power.rules
     cat > /etc/udev/rules.d/85-eon-backlight.rules <<'EOF_BL'
 # Allow desktop session users in the 'video' group to adjust screen backlight via sysfs.
 ACTION=="add|change", SUBSYSTEM=="backlight", RUN+="/bin/chgrp video /sys/class/backlight/%k/brightness", RUN+="/bin/chmod 0664 /sys/class/backlight/%k/brightness"

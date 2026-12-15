@@ -1,0 +1,798 @@
+#!/usr/bin/env python3
+"""Eon OS Custom Wayland Login Greeter (GTK4 + greetd IPC)."""
+
+from __future__ import annotations
+
+import datetime
+import json
+import os
+import socket
+import struct
+import subprocess
+import sys
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+import gi
+
+gi.require_version("Gdk", "4.0")
+gi.require_version("Graphene", "1.0")
+gi.require_version("Gsk", "4.0")
+gi.require_version("Gtk", "4.0")
+from gi.repository import Gdk, GLib, Graphene, Gsk, Gtk  # noqa: E402
+
+APP_ID = "org.eonos.Greeter"
+DEFAULT_SESSION_CMD = ["/usr/libexec/eon-start-cosmic"]
+DEFAULT_SESSION_ENV = [
+    "XDG_SESSION_TYPE=wayland",
+    "XDG_CURRENT_DESKTOP=COSMIC",
+]
+IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
+
+LOGIN_ARROW_SVG = b"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <path d="M13 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M4 12h10m0 0-3.5-3.5M14 12l-3.5 3.5" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>"""
+
+POWER_SVG = b"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <path d="M12 3v8" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/>
+  <path d="M6.8 6.8a7.5 7.5 0 1 0 10.4 0" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/>
+</svg>"""
+
+AVATAR_FALLBACK_SVG = b"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <defs>
+    <radialGradient id="g" cx="50%" cy="35%" r="70%">
+      <stop offset="0%" stop-color="#1d353b"/>
+      <stop offset="100%" stop-color="#0d161b"/>
+    </radialGradient>
+  </defs>
+  <rect width="96" height="96" fill="url(#g)"/>
+  <circle cx="48" cy="36" r="16" fill="#7ecdd0" fill-opacity="0.9"/>
+  <path d="M18 88c2-18 16-28 30-28s28 10 30 28" fill="#59aeb1" fill-opacity="0.88"/>
+</svg>"""
+
+
+@dataclass(frozen=True)
+class UserEntry:
+    """Human login account discovered from passwd."""
+
+    username: str
+    display_name: str
+    home_dir: str
+
+
+class GreetdError(Exception):
+    """Error returned by greetd IPC or socket communication."""
+
+
+class GreetdClient:
+    """Client for the greetd AF_UNIX length-prefixed JSON protocol."""
+
+    def __init__(self, sock_path: str, timeout: float = 15.0) -> None:
+        self.sock_path = sock_path
+        self.timeout = timeout
+
+    def _send_msg(self, sock: socket.socket, payload: dict) -> None:
+        raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        frame = struct.pack("=I", len(raw)) + raw
+        sock.sendall(frame)
+
+    def _recv_exact(self, sock: socket.socket, size: int) -> bytes:
+        chunks: list[bytes] = []
+        remaining = size
+        while remaining > 0:
+            part = sock.recv(remaining)
+            if not part:
+                raise GreetdError("Unexpected EOF from greetd socket")
+            chunks.append(part)
+            remaining -= len(part)
+        return b"".join(chunks)
+
+    def _recv_msg(self, sock: socket.socket) -> dict:
+        header = self._recv_exact(sock, 4)
+        (length,) = struct.unpack("=I", header)
+        if length == 0 or length > 1024 * 1024:
+            raise GreetdError(f"Invalid greetd IPC message length: {length}")
+        body = self._recv_exact(sock, length)
+        try:
+            return json.loads(body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise GreetdError(f"Malformed greetd JSON response: {exc}") from exc
+
+    def _rpc(self, sock: socket.socket, payload: dict) -> dict:
+        self._send_msg(sock, payload)
+        return self._recv_msg(sock)
+
+    def authenticate_and_start(
+        self,
+        username: str,
+        password: str,
+        cmd: list[str] | None = None,
+        env: list[str] | None = None,
+    ) -> None:
+        session_cmd = cmd if cmd is not None else list(DEFAULT_SESSION_CMD)
+        session_env = env if env is not None else list(DEFAULT_SESSION_ENV)
+
+        try:
+            sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        except OSError as exc:
+            raise GreetdError(f"Unable to open Unix socket: {exc}") from exc
+
+        with sock:
+            sock.settimeout(self.timeout)
+            try:
+                sock.connect(self.sock_path)
+            except OSError as exc:
+                raise GreetdError(f"Cannot connect to greetd: {exc}") from exc
+
+            resp = self._rpc(sock, {"type": "create_session", "username": username})
+            last_error_prompt = ""
+            sent_secret = False
+
+            for _ in range(8):
+                msg_type = resp.get("type")
+                if msg_type == "success":
+                    break
+                if msg_type == "error":
+                    self._cancel_best_effort(sock)
+                    detail = last_error_prompt or resp.get("description") or "Authentication failed"
+                    raise GreetdError(detail)
+                if msg_type != "auth_message":
+                    self._cancel_best_effort(sock)
+                    raise GreetdError(f"Unexpected greetd response type: {msg_type}")
+
+                auth_kind = resp.get("auth_message_type")
+                if auth_kind in ("secret", "visible"):
+                    if sent_secret:
+                        self._cancel_best_effort(sock)
+                        raise GreetdError(resp.get("auth_message") or "Authentication failed")
+                    sent_secret = True
+                    resp = self._rpc(
+                        sock,
+                        {"type": "post_auth_message_response", "response": password},
+                    )
+                elif auth_kind in ("info", "error"):
+                    if auth_kind == "error" and resp.get("auth_message"):
+                        last_error_prompt = str(resp["auth_message"])
+                    resp = self._rpc(
+                        sock,
+                        {"type": "post_auth_message_response", "response": None},
+                    )
+                else:
+                    self._cancel_best_effort(sock)
+                    raise GreetdError(f"Unsupported PAM prompt type: {auth_kind}")
+            else:
+                self._cancel_best_effort(sock)
+                raise GreetdError("Authentication exceeded maximum prompt turns")
+
+            start_resp = self._rpc(
+                sock,
+                {"type": "start_session", "cmd": session_cmd, "env": session_env},
+            )
+            if start_resp.get("type") != "success":
+                self._cancel_best_effort(sock)
+                raise GreetdError(
+                    start_resp.get("description") or "Failed to start desktop session"
+                )
+
+    def _cancel_best_effort(self, sock: socket.socket) -> None:
+        try:
+            self._rpc(sock, {"type": "cancel_session"})
+        except Exception:
+            pass
+
+
+def is_ukrainian_locale() -> bool:
+    for var in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        val = os.environ.get(var, "").lower()
+        if val:
+            return val.startswith("uk")
+    return False
+
+
+def discover_users(passwd_path: str = "/etc/passwd") -> list[UserEntry]:
+    """Return human users (1000 <= uid < 65000 with interactive login shells)."""
+    users: list[UserEntry] = []
+    try:
+        raw = Path(passwd_path).read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        raw = ""
+
+    for line in raw.splitlines():
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(":")
+        if len(parts) < 7:
+            continue
+        name, _, uid_str, _, gecos, home_dir, shell = parts[:7]
+        if name == "nobody":
+            continue
+        try:
+            uid = int(uid_str)
+        except ValueError:
+            continue
+        if uid < 1000 or uid >= 65000:
+            continue
+        if not shell or shell.endswith(("/nologin", "/false")):
+            continue
+        display_name = gecos.split(",", 1)[0].strip() or name.capitalize()
+        users.append(UserEntry(username=name, display_name=display_name, home_dir=home_dir))
+
+    if not users:
+        users.append(UserEntry(username="eon", display_name="Eon", home_dir="/home/eon"))
+    return users
+
+
+def query_accounts_service_icon(username: str) -> str | None:
+    """Query AccountsService over system D-Bus for user IconFile if available."""
+    try:
+        from gi.repository import Gio  # type: ignore
+
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+        res = bus.call_sync(
+            "org.freedesktop.Accounts",
+            "/org/freedesktop/Accounts",
+            "org.freedesktop.Accounts",
+            "FindUserByName",
+            GLib.Variant("(s)", (username,)),
+            GLib.VariantType("(o)"),
+            Gio.DBusCallFlags.NONE,
+            1000,
+            None,
+        )
+        obj_path = res.unpack()[0]
+        prop = bus.call_sync(
+            "org.freedesktop.Accounts",
+            obj_path,
+            "org.freedesktop.DBus.Properties",
+            "Get",
+            GLib.Variant("(ss)", ("org.freedesktop.Accounts.User", "IconFile")),
+            GLib.VariantType("(v)"),
+            Gio.DBusCallFlags.NONE,
+            1000,
+            None,
+        )
+        val = prop.unpack()[0]
+        if isinstance(val, str) and val and os.path.isfile(val):
+            return val
+    except Exception:
+        return None
+    return None
+
+
+def resolve_avatar_path(
+    username: str,
+    home_dir: str,
+    accounts_icons_dir: str = "/var/lib/AccountsService/icons",
+    dbus_lookup: Callable[[str], str | None] | None = None,
+) -> str | None:
+    """Resolve user avatar file in AccountsService / .face priority order."""
+    candidates: list[str] = []
+    if dbus_lookup is not None:
+        looked_up = dbus_lookup(username)
+        if looked_up:
+            candidates.append(looked_up)
+
+    candidates.append(str(Path(accounts_icons_dir) / username))
+    if home_dir:
+        candidates.append(str(Path(home_dir) / ".face"))
+
+    for cand in candidates:
+        try:
+            if cand and Path(cand).is_file() and os.access(cand, os.R_OK):
+                return cand
+        except OSError:
+            continue
+    return None
+
+
+def resolve_style_path() -> Path | None:
+    for cand in (
+        Path("/usr/share/eon-greeter/style.css"),
+        Path(__file__).resolve().parent / "style.css",
+    ):
+        if cand.is_file():
+            return cand
+    return None
+
+
+def resolve_wallpaper_path() -> Path | None:
+    repo_root = Path(__file__).resolve().parent.parent
+    direct_candidates = [
+        Path("/usr/share/backgrounds/eon/1.png"),
+        Path("/usr/share/backgrounds/cosmic/1.png"),
+        repo_root / "wallpapers" / "1.png",
+    ]
+    for cand in direct_candidates:
+        if cand.is_file():
+            return cand
+
+    for directory in (
+        Path("/usr/share/backgrounds/eon"),
+        Path("/usr/share/backgrounds/cosmic"),
+        repo_root / "wallpapers",
+    ):
+        if not directory.is_dir():
+            continue
+        for item in sorted(directory.iterdir()):
+            if item.is_file() and item.suffix.lower() in IMAGE_EXTS:
+                return item
+    return None
+
+
+def make_svg_texture(svg_bytes: bytes) -> Gdk.Texture | None:
+    try:
+        return Gdk.Texture.new_from_bytes(GLib.Bytes.new(svg_bytes))
+    except GLib.Error:
+        return None
+
+
+def run_power_action(action: str) -> None:
+    """Trigger system poweroff/reboot/suspend via elogind (loginctl or D-Bus)."""
+    if action not in ("poweroff", "reboot", "suspend"):
+        return
+
+    try:
+        subprocess.Popen(
+            ["loginctl", action],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return
+    except OSError:
+        pass
+
+    method_map = {
+        "poweroff": "PowerOff",
+        "reboot": "Reboot",
+        "suspend": "Suspend",
+    }
+    try:
+        subprocess.Popen(
+            [
+                "dbus-send",
+                "--system",
+                "--type=method_call",
+                "--dest=org.freedesktop.login1",
+                "/org/freedesktop/login1",
+                f"org.freedesktop.login1.Manager.{method_map[action]}",
+                "boolean:true",
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        pass
+
+
+class BlurredWallpaper(Gtk.Widget):
+    """Fullscreen wallpaper widget drawn with overscan cover and GSK Gaussian blur."""
+
+    BLUR_RADIUS = 48.0
+
+    def __init__(self, image_path: Path | None) -> None:
+        super().__init__()
+        self.set_hexpand(True)
+        self.set_vexpand(True)
+        self._texture: Gdk.Texture | None = None
+        if image_path is not None:
+            try:
+                self._texture = Gdk.Texture.new_from_filename(str(image_path))
+            except GLib.Error:
+                self._texture = None
+
+    def do_snapshot(self, snapshot: Gtk.Snapshot) -> None:
+        width = float(self.get_width())
+        height = float(self.get_height())
+        if width <= 0.0 or height <= 0.0:
+            return
+
+        bounds = Graphene.Rect().init(0.0, 0.0, width, height)
+        bg = Gdk.RGBA()
+        bg.parse("#081116")
+        snapshot.append_color(bg, bounds)
+
+        if self._texture is None:
+            return
+
+        tex_w = max(float(self._texture.get_width()), 1.0)
+        tex_h = max(float(self._texture.get_height()), 1.0)
+        overscan = self.BLUR_RADIUS * 2.0
+        scale = max((width + overscan * 2.0) / tex_w, (height + overscan * 2.0) / tex_h)
+        draw_w = tex_w * scale
+        draw_h = tex_h * scale
+        draw_x = (width - draw_w) * 0.5
+        draw_y = (height - draw_h) * 0.5
+
+        snapshot.push_clip(bounds)
+        snapshot.push_blur(self.BLUR_RADIUS)
+        img_rect = Graphene.Rect().init(draw_x, draw_y, draw_w, draw_h)
+        snapshot.append_texture(self._texture, img_rect)
+        snapshot.pop()
+
+        tint = Gdk.RGBA()
+        tint.parse("rgba(6, 12, 16, 0.24)")
+        snapshot.append_color(tint, bounds)
+        snapshot.pop()
+
+
+class CircularAvatar(Gtk.Widget):
+    """Fixed-size 92x92 circular avatar with cover crop and #37C7C9 border ring."""
+
+    SIZE = 92
+    BORDER_WIDTH = 2.0
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._texture: Optional[Gdk.Texture] = None
+        self.set_size_request(self.SIZE, self.SIZE)
+
+    def set_texture(self, texture: Optional[Gdk.Texture]) -> None:
+        self._texture = texture
+        self.queue_draw()
+
+    def do_measure(
+        self, orientation: Gtk.Orientation, for_size: int
+    ) -> Tuple[int, int, int, int]:
+        return (self.SIZE, self.SIZE, -1, -1)
+
+    def do_snapshot(self, snapshot: Gtk.Snapshot) -> None:
+        width = self.get_width()
+        height = self.get_height()
+        size = float(min(width, height)) if width > 0 and height > 0 else float(self.SIZE)
+        x = (float(width) - size) / 2.0 if width > 0 else 0.0
+        y = (float(height) - size) / 2.0 if height > 0 else 0.0
+
+        rect = Graphene.Rect().init(x, y, size, size)
+        rounded = Gsk.RoundedRect()
+        rounded.init_from_rect(rect, size / 2.0)
+
+        snapshot.push_rounded_clip(rounded)
+        bg = Gdk.RGBA()
+        bg.parse("#10191e")
+        snapshot.append_color(bg, rect)
+
+        tex = self._texture
+        if tex is not None:
+            tw = float(tex.get_width())
+            th = float(tex.get_height())
+            if tw > 0 and th > 0:
+                scale = max(size / tw, size / th)
+                draw_w = tw * scale
+                draw_h = th * scale
+                draw_x = x + (size - draw_w) / 2.0
+                draw_y = y + (size - draw_h) / 2.0
+                img_rect = Graphene.Rect().init(draw_x, draw_y, draw_w, draw_h)
+                snapshot.append_texture(tex, img_rect)
+
+        snapshot.pop()
+
+        border_color = Gdk.RGBA()
+        border_color.parse("#37C7C9")
+        snapshot.append_border(
+            rounded,
+            [self.BORDER_WIDTH] * 4,
+            [border_color] * 4,
+        )
+
+
+class EonGreeterWindow(Gtk.ApplicationWindow):
+    """Main greeter window matching the Eon OS lock/login screen design."""
+
+    def __init__(self, app: Gtk.Application, preview: bool = False) -> None:
+        super().__init__(application=app, title="Eon OS Greeter")
+        self.add_css_class("eon-greeter-window")
+        self.set_decorated(False)
+
+        self._preview = preview
+        self._sock_path = os.environ.get("GREETD_SOCK", "")
+        self._is_uk = is_ukrainian_locale()
+        self._users = discover_users()
+        self._user_idx = 0
+        self._authenticating = False
+
+        if preview and not self._sock_path:
+            self.set_default_size(1280, 720)
+        else:
+            self.fullscreen()
+
+        root_overlay = Gtk.Overlay()
+        self.set_child(root_overlay)
+
+        wallpaper = BlurredWallpaper(resolve_wallpaper_path())
+        root_overlay.set_child(wallpaper)
+
+        # Center layout: clock/date on top, avatar-crowned glass login card below.
+        center_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        center_box.set_halign(Gtk.Align.CENTER)
+        center_box.set_valign(Gtk.Align.CENTER)
+        center_box.set_margin_bottom(28)
+
+        self._time_label = Gtk.Label()
+        self._time_label.add_css_class("eon-clock-time")
+        self._date_label = Gtk.Label()
+        self._date_label.add_css_class("eon-clock-date")
+        self._date_label.set_margin_bottom(40)
+
+        center_box.append(self._time_label)
+        center_box.append(self._date_label)
+
+        card_overlay = Gtk.Overlay()
+        card_overlay.set_halign(Gtk.Align.CENTER)
+
+        # Glass login card positioned so the 92px avatar centers on its top border.
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        card.add_css_class("eon-login-card")
+        card.set_margin_top(46)
+        card.set_halign(Gtk.Align.CENTER)
+
+        user_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        user_row.set_halign(Gtk.Align.CENTER)
+
+        self._prev_user_btn = Gtk.Button(label="‹")
+        self._prev_user_btn.add_css_class("eon-user-switch-btn")
+        self._prev_user_btn.connect("clicked", lambda *_: self._cycle_user(-1))
+
+        self._user_label = Gtk.Label()
+        self._user_label.add_css_class("eon-username")
+
+        self._next_user_btn = Gtk.Button(label="›")
+        self._next_user_btn.add_css_class("eon-user-switch-btn")
+        self._next_user_btn.connect("clicked", lambda *_: self._cycle_user(1))
+
+        has_multiple = len(self._users) > 1
+        self._prev_user_btn.set_visible(has_multiple)
+        self._next_user_btn.set_visible(has_multiple)
+
+        user_row.append(self._prev_user_btn)
+        user_row.append(self._user_label)
+        user_row.append(self._next_user_btn)
+        card.append(user_row)
+
+        self._password_pill = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self._password_pill.add_css_class("eon-password-pill")
+        self._password_pill.set_valign(Gtk.Align.CENTER)
+
+        self._password_entry = Gtk.Entry()
+        self._password_entry.add_css_class("eon-password-entry")
+        self._password_entry.set_visibility(False)
+        self._password_entry.set_has_frame(False)
+        self._password_entry.set_hexpand(True)
+        self._password_entry.set_placeholder_text("Пароль" if self._is_uk else "Password")
+        self._password_entry.connect("activate", self._on_submit)
+        self._password_entry.connect("changed", self._clear_error)
+
+        self._submit_btn = Gtk.Button()
+        self._submit_btn.add_css_class("eon-submit-btn")
+        self._submit_btn.set_size_request(28, 28)
+        self._submit_btn.set_valign(Gtk.Align.CENTER)
+        arrow_tex = make_svg_texture(LOGIN_ARROW_SVG)
+        if arrow_tex is not None:
+            arrow_img = Gtk.Image.new_from_paintable(arrow_tex)
+            arrow_img.set_pixel_size(15)
+            self._submit_btn.set_child(arrow_img)
+        else:
+            self._submit_btn.set_icon_name("go-next-symbolic")
+        self._submit_btn.connect("clicked", self._on_submit)
+
+        self._password_pill.append(self._password_entry)
+        self._password_pill.append(self._submit_btn)
+        card.append(self._password_pill)
+
+        self._error_label = Gtk.Label()
+        self._error_label.add_css_class("eon-error-label")
+        self._error_label.set_wrap(True)
+        self._error_label.set_max_width_chars(28)
+        self._error_label.set_justify(Gtk.Justification.CENTER)
+        self._error_label.set_visible(False)
+        card.append(self._error_label)
+
+        card_overlay.set_child(card)
+
+        # Circular 92x92 user avatar overlapping the card's top border.
+        self._avatar = CircularAvatar()
+        self._avatar.set_halign(Gtk.Align.CENTER)
+        self._avatar.set_valign(Gtk.Align.START)
+
+        card_overlay.add_overlay(self._avatar)
+        center_box.append(card_overlay)
+        root_overlay.add_overlay(center_box)
+
+        # Bottom-right circular power menu button.
+        power_btn = Gtk.MenuButton()
+        power_btn.add_css_class("eon-power-btn")
+        power_btn.set_size_request(40, 40)
+        power_btn.set_halign(Gtk.Align.END)
+        power_btn.set_valign(Gtk.Align.END)
+        power_btn.set_margin_end(28)
+        power_btn.set_margin_bottom(24)
+        power_icon = make_svg_texture(POWER_SVG)
+        if power_icon is not None:
+            power_img = Gtk.Image.new_from_paintable(power_icon)
+            power_img.set_pixel_size(18)
+            power_btn.set_child(power_img)
+        else:
+            power_btn.set_icon_name("system-shutdown-symbolic")
+
+        popover = Gtk.Popover()
+        popover.add_css_class("eon-power-popover")
+        popover.set_position(Gtk.PositionType.TOP)
+        pop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        power_items = (
+            [
+                ("poweroff", "Вимкнути"),
+                ("reboot", "Перезавантажити"),
+                ("suspend", "Сон"),
+            ]
+            if self._is_uk
+            else [
+                ("poweroff", "Power Off"),
+                ("reboot", "Restart"),
+                ("suspend", "Suspend"),
+            ]
+        )
+        for act, title in power_items:
+            btn = Gtk.Button(label=title)
+            btn.add_css_class("eon-power-item")
+            btn.connect("clicked", self._on_power_clicked, popover, act)
+            pop_box.append(btn)
+        popover.set_child(pop_box)
+        power_btn.set_popover(popover)
+        root_overlay.add_overlay(power_btn)
+
+        self._fallback_avatar_tex = make_svg_texture(AVATAR_FALLBACK_SVG)
+        self._apply_current_user()
+        self._update_clock()
+        GLib.timeout_add_seconds(1, self._update_clock)
+        self.connect("map", lambda *_: self._password_entry.grab_focus())
+
+    def _update_clock(self) -> bool:
+        now = datetime.datetime.now()
+        self._time_label.set_text(now.strftime("%H:%M"))
+        self._date_label.set_text(now.strftime("%d.%m.%Y"))
+        return GLib.SOURCE_CONTINUE
+
+    def _cycle_user(self, delta: int) -> None:
+        if self._authenticating or len(self._users) <= 1:
+            return
+        self._user_idx = (self._user_idx + delta) % len(self._users)
+        self._apply_current_user()
+        self._password_entry.set_text("")
+        self._clear_error()
+        self._password_entry.grab_focus()
+
+    def _apply_current_user(self) -> None:
+        user = self._users[self._user_idx]
+        self._user_label.set_text(user.display_name)
+        avatar_path = resolve_avatar_path(
+            user.username,
+            user.home_dir,
+            dbus_lookup=query_accounts_service_icon,
+        )
+        texture: Gdk.Texture | None = None
+        if avatar_path is not None:
+            try:
+                texture = Gdk.Texture.new_from_filename(avatar_path)
+            except GLib.Error:
+                texture = None
+        if texture is None:
+            texture = self._fallback_avatar_tex
+        self._avatar.set_texture(texture)
+
+    def _clear_error(self, *_args: object) -> None:
+        self._password_pill.remove_css_class("error")
+        if self._error_label.get_visible():
+            self._error_label.set_visible(False)
+
+    def _set_busy(self, busy: bool) -> None:
+        self._authenticating = busy
+        self._password_entry.set_sensitive(not busy)
+        self._submit_btn.set_sensitive(not busy)
+
+    def _on_power_clicked(self, _btn: Gtk.Button, popover: Gtk.Popover, action: str) -> None:
+        popover.popdown()
+        if self._preview and not self._sock_path:
+            return
+        run_power_action(action)
+
+    def _on_submit(self, *_args: object) -> None:
+        if self._authenticating:
+            return
+        password = self._password_entry.get_text()
+        user = self._users[self._user_idx]
+
+        if not self._sock_path:
+            if self._preview:
+                if password:
+                    self._set_busy(True)
+                    GLib.timeout_add(350, self._on_preview_done)
+                else:
+                    self._show_error("Введіть пароль" if self._is_uk else "Enter password")
+                return
+            self._show_error("GREETD_SOCK недоступний" if self._is_uk else "GREETD_SOCK not set")
+            return
+
+        self._clear_error()
+        self._set_busy(True)
+        threading.Thread(
+            target=self._auth_worker,
+            args=(self._sock_path, user.username, password),
+            daemon=True,
+        ).start()
+
+    def _on_preview_done(self) -> bool:
+        self._set_busy(False)
+        self._password_entry.set_text("")
+        self.close()
+        return GLib.SOURCE_REMOVE
+
+    def _auth_worker(self, sock_path: str, username: str, password: str) -> None:
+        client = GreetdClient(sock_path)
+        try:
+            client.authenticate_and_start(username, password)
+        except GreetdError as exc:
+            GLib.idle_add(self._on_auth_failed, str(exc))
+            return
+        GLib.idle_add(self._on_auth_succeeded)
+
+    def _on_auth_succeeded(self) -> bool:
+        app = self.get_application()
+        if app is not None:
+            app.quit()
+        else:
+            self.close()
+        return GLib.SOURCE_REMOVE
+
+    def _on_auth_failed(self, detail: str) -> bool:
+        self._set_busy(False)
+        msg = "Невірний пароль" if self._is_uk and "Authentication" in detail else detail
+        self._show_error(msg)
+        self._password_entry.set_text("")
+        self._password_entry.grab_focus()
+        return GLib.SOURCE_REMOVE
+
+    def _show_error(self, message: str) -> None:
+        self._password_pill.add_css_class("error")
+        self._error_label.set_text(message)
+        self._error_label.set_visible(True)
+
+
+class EonGreeterApp(Gtk.Application):
+    """GTK4 application wrapper for eon-greeter."""
+
+    def __init__(self, preview: bool = False) -> None:
+        super().__init__(application_id=APP_ID)
+        self._preview = preview
+
+    def do_activate(self) -> None:
+        style_path = resolve_style_path()
+        if style_path is not None:
+            provider = Gtk.CssProvider()
+            provider.load_from_path(str(style_path))
+            display = Gdk.Display.get_default()
+            if display is not None:
+                Gtk.StyleContext.add_provider_for_display(
+                    display,
+                    provider,
+                    Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+                )
+
+        win = self.get_active_window()
+        if win is None:
+            win = EonGreeterWindow(self, preview=self._preview)
+        win.present()
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    preview = "--preview" in args
+    app = EonGreeterApp(preview=preview)
+    return app.run(None)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

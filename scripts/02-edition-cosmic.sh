@@ -50,6 +50,7 @@ for old_pkg in \
 done
 
 chroot_exec apk add --no-cache \
+    cage \
     cosmic-session \
     cosmic-greeter \
     cosmic-greeter-openrc \
@@ -223,15 +224,48 @@ if [ -f "${ROOTFS}/etc/pam.d/cosmic-greeter" ]; then
     chmod 0644 "${ROOTFS}/etc/pam.d/cosmic-greeter"
 fi
 
+GREETER_SRC="${PROJECT_DIR}/greeter"
+[ -f "${GREETER_SRC}/eon-greeter" ] || die "Missing custom greeter entrypoint: ${GREETER_SRC}/eon-greeter"
+[ -f "${GREETER_SRC}/style.css" ] || die "Missing custom greeter stylesheet: ${GREETER_SRC}/style.css"
+mkdir -p "${ROOTFS}/usr/libexec" "${ROOTFS}/usr/share/eon-greeter"
+install -m 0755 "${GREETER_SRC}/eon-greeter" "${ROOTFS}/usr/libexec/eon-greeter"
+install -m 0644 "${GREETER_SRC}/style.css" "${ROOTFS}/usr/share/eon-greeter/style.css"
+
 cat > "${ROOTFS}/usr/libexec/eon-cosmic-greeter-start" <<'EOF'
 #!/bin/sh
-# Eon OS wrapper for cosmic-greeter on OpenRC + elogind + musl.
+# Eon OS Wayland greeter wrapper: launches custom GTK4 eon-greeter inside Cage
+# (falling back to cosmic-comp cosmic-greeter if Cage/greeter are absent).
+
+if [ -f /etc/environment ]; then
+    set -a
+    # shellcheck disable=SC1091
+    . /etc/environment
+    set +a
+fi
 
 export LIBSEAT_BACKEND="${LIBSEAT_BACKEND:-logind}"
-export XDG_SESSION_TYPE="${XDG_SESSION_TYPE:-wayland}"
+export WLR_LIBINPUT_NO_DEVICES="${WLR_LIBINPUT_NO_DEVICES:-1}"
+export GDK_BACKEND=wayland
+export XDG_SESSION_TYPE=wayland
 export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-COSMIC}"
-export MUSL_LOCPATH=/usr/share/i18n/locales/musl
+export XCURSOR_THEME="${XCURSOR_THEME:-breeze_cursors}"
+export XCURSOR_SIZE="${XCURSOR_SIZE:-20}"
+export GTK_THEME="Adwaita:dark"
+export MUSL_LOCPATH="${MUSL_LOCPATH:-/usr/share/i18n/locales/musl}"
 export RUST_MIN_STACK="${RUST_MIN_STACK:-8388608}"
+
+XKB_FILE="/var/lib/cosmic-greeter/.config/cosmic/com.system76.CosmicComp/v1/xkb_config"
+[ -f "$XKB_FILE" ] || XKB_FILE="/usr/share/cosmic/com.system76.CosmicComp/v1/xkb_config"
+if [ -f "$XKB_FILE" ]; then
+    _lay="$(sed -n 's/^[[:space:]]*layout:[[:space:]]*"\([^"]*\)".*/\1/p' "$XKB_FILE" | head -n 1)"
+    _var="$(sed -n 's/^[[:space:]]*variant:[[:space:]]*"\([^"]*\)".*/\1/p' "$XKB_FILE" | head -n 1)"
+    _opt="$(sed -n 's/^[[:space:]]*options:[[:space:]]*Some("\([^"]*\)").*/\1/p' "$XKB_FILE" | head -n 1)"
+    [ -n "$_lay" ] && export XKB_DEFAULT_LAYOUT="$_lay"
+    [ -n "$_var" ] && export XKB_DEFAULT_VARIANT="$_var"
+    [ -n "$_opt" ] && export XKB_DEFAULT_OPTIONS="$_opt"
+fi
+export XKB_DEFAULT_LAYOUT="${XKB_DEFAULT_LAYOUT:-us,ua}"
+export XKB_DEFAULT_OPTIONS="${XKB_DEFAULT_OPTIONS:-grp:alt_shift_toggle}"
 
 if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -w /run/cosmic-greeter ]; then
     export XDG_RUNTIME_DIR="/run/cosmic-greeter"
@@ -239,6 +273,14 @@ fi
 
 rm -rf /run/cosmic-greeter/cosmic/com.system76.CosmicSettingsDaemon/v1/* >/dev/null 2>&1 || true
 [ -t 1 ] && printf '\033[2J\033[H\033[?25l' 2>/dev/null || true
+
+if [ -x /usr/bin/cage ] && [ -x /usr/libexec/eon-greeter ]; then
+    if [ -w /run/cosmic-greeter ]; then
+        exec /usr/bin/cage -s -d -m last -- /usr/libexec/eon-greeter >>/run/cosmic-greeter/greeter.log 2>&1
+    fi
+    exec /usr/bin/cage -s -d -m last -- /usr/libexec/eon-greeter >/dev/null 2>&1
+fi
+
 if [ -w /run/cosmic-greeter ]; then
     exec /usr/bin/cosmic-comp cosmic-greeter >>/run/cosmic-greeter/greeter.log 2>&1
 fi
