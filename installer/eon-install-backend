@@ -328,6 +328,7 @@ rm -f \
     "${TARGET}/etc/polkit-1/rules.d/52-eon-installer.rules" \
     "${TARGET}/usr/share/mkinitfs/initramfs-eon-live" \
     "${TARGET}/etc/mkinitfs/features.d/live.files"
+touch "${TARGET}/etc/eon-installed"
 
 # Mount chroot virtual filesystems before running target chroot commands.
 mkdir -p "${TARGET}/dev/pts" "${TARGET}/proc" "${TARGET}/sys" "${TARGET}/run"

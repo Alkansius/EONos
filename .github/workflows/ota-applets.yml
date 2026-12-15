@@ -1,0 +1,82 @@
+name: Build Prebuilt Musl Applets for OTA
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "applets/**"
+      - "assets/eon-apps-button.png"
+      - ".github/workflows/ota-applets.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ota-applets-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-musl-applets:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache Cargo crates and target
+        uses: actions/cache@v4
+        with:
+          path: |
+            .ota-cargo-cache/registry
+            .ota-cargo-cache/git
+            applets/target
+          key: alpine-3.25-applets-${{ hashFiles('applets/Cargo.lock') }}
+          restore-keys: |
+            alpine-3.25-applets-
+
+      - name: Build release musl binaries in Alpine 3.25 container
+        run: |
+          mkdir -p .ota-cargo-cache dist-ota
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/work" \
+            -v "${GITHUB_WORKSPACE}/.ota-cargo-cache:/cargo" \
+            -e CARGO_HOME=/cargo \
+            -e CARGO_NET_GIT_FETCH_WITH_CLI=true \
+            -w /work \
+            alpine:3.25 \
+            sh -eu -c '
+              apk add --no-cache \
+                git cargo rust pkgconf musl-dev \
+                libxkbcommon-dev wayland-dev dbus-dev eudev-dev expat-dev
+              cargo build --release --locked --manifest-path applets/Cargo.toml
+            '
+
+      - name: Package OTA bundle and checksums
+        run: |
+          cp applets/target/release/eon-applet-hub dist-ota/
+          cp applets/target/release/eon-applet-drawer dist-ota/
+          cp applets/desktop/org.eonos.AppletHub.desktop dist-ota/
+          cp applets/desktop/org.eonos.AppletDrawer.desktop dist-ota/
+          cp assets/eon-apps-button.png dist-ota/
+          printf '%s\n' "${{ github.sha }}" > dist-ota/bundle-commit.txt
+          (find applets -path '*/target' -prune -o -type f -print; printf '%s\n' assets/eon-apps-button.png) \
+            | LC_ALL=C sort | xargs sha256sum | sha256sum | awk '{print $1}' > dist-ota/applets-src.sha256
+          tar -czf eon-applets-x86_64-musl.tar.gz -C dist-ota .
+          sha256sum eon-applets-x86_64-musl.tar.gz > eon-applets-x86_64-musl.tar.gz.sha256
+          cat dist-ota/applets-src.sha256
+          cat eon-applets-x86_64-musl.tar.gz.sha256
+
+      - name: Publish ota-latest prerelease
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ota-latest
+          name: Eon OS OTA Prebuilt Applets (musl)
+          prerelease: true
+          make_latest: false
+          body: |
+            Automated Alpine 3.25 (musl) prebuilt panel applet bundle for `eon-update` OTA.
+            Source commit: `${{ github.sha }}`
+          files: |
+            eon-applets-x86_64-musl.tar.gz
+            eon-applets-x86_64-musl.tar.gz.sha256

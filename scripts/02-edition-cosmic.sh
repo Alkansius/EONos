@@ -71,6 +71,7 @@ chroot_exec apk add --no-cache \
     xdg-user-dirs \
     xdg-utils \
     desktop-file-utils \
+    breeze-cursors \
     gtk4.0 \
     libadwaita
 
@@ -261,6 +262,7 @@ chmod 0644 "${ROOTFS}/etc/greetd/cosmic-greeter.toml"
 add_rc_service openrc-settingsd default
 add_rc_service cosmic-greeter-daemon default
 add_rc_service cosmic-greeter default
+add_rc_service crond default
 
 # ---------------------------------------------------------------------------
 # 3. OpenRC COSMIC Session Wrapper (D-Bus + PipeWire + XDG Dirs)
@@ -319,6 +321,8 @@ export LIBSEAT_BACKEND="${LIBSEAT_BACKEND:-logind}"
 export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-COSMIC}"
 export XDG_SESSION_DESKTOP="Eon COSMIC"
 export XDG_SESSION_TYPE="${XDG_SESSION_TYPE:-wayland}"
+export XCURSOR_THEME="${XCURSOR_THEME:-breeze_cursors}"
+export XCURSOR_SIZE="${XCURSOR_SIZE:-20}"
 export MUSL_LOCPATH=/usr/share/i18n/locales/musl
 export RUST_MIN_STACK="${RUST_MIN_STACK:-8388608}"
 
@@ -592,13 +596,23 @@ if chroot_exec id -u eon >/dev/null 2>&1; then
     chroot_exec chown -R eon:eon /home/eon/.config /home/eon/.local
 fi
 
-# Align GTK3/GTK4 applications (and eon-installer) with Obsidian dark + Fluent + Inter.
+# Set scalable dark cursor theme at 20 px (~17% smaller than default 24 px) across Wayland, GTK, and Xwayland.
+mkdir -p "${ROOTFS}/usr/share/icons/default"
+cat > "${ROOTFS}/usr/share/icons/default/index.theme" <<'EOF'
+[Icon Theme]
+Inherits=breeze_cursors
+EOF
+chmod 0644 "${ROOTFS}/usr/share/icons/default/index.theme"
+
+# Align GTK3/GTK4 applications (and eon-installer) with Obsidian dark + Fluent + Inter + Breeze 20px cursor.
 for gtk_ver in gtk-3.0 gtk-4.0; do
     mkdir -p "${ROOTFS}/etc/xdg/${gtk_ver}"
     cat > "${ROOTFS}/etc/xdg/${gtk_ver}/settings.ini" <<'EOF'
 [Settings]
 gtk-application-prefer-dark-theme=1
 gtk-icon-theme-name=Fluent
+gtk-cursor-theme-name=breeze_cursors
+gtk-cursor-theme-size=20
 gtk-font-name=Inter 10
 EOF
     chmod 0644 "${ROOTFS}/etc/xdg/${gtk_ver}/settings.ini"
@@ -672,9 +686,35 @@ mkdir -p \
 
 install -m 0755 "${APPLETS_CACHE_DIR}/eon-applet-hub" "${ROOTFS}/usr/bin/eon-applet-hub"
 install -m 0755 "${APPLETS_CACHE_DIR}/eon-applet-drawer" "${ROOTFS}/usr/bin/eon-applet-drawer"
+install -m 0755 "${SCRIPT_DIR}/update-applets.sh" "${ROOTFS}/usr/bin/eon-update-applets"
+install -m 0755 "${SCRIPT_DIR}/eon-update.sh" "${ROOTFS}/usr/bin/eon-update"
+install -m 0644 "${SCRIPT_DIR}/org.eonos.Update.desktop" "${ROOTFS}/usr/share/applications/org.eonos.Update.desktop"
 install -m 0644 "${APPLETS_SRC}/desktop/org.eonos.AppletHub.desktop" "${ROOTFS}/usr/share/applications/org.eonos.AppletHub.desktop"
 install -m 0644 "${APPLETS_SRC}/desktop/org.eonos.AppletDrawer.desktop" "${ROOTFS}/usr/share/applications/org.eonos.AppletDrawer.desktop"
 install -m 0644 "$APPS_BTN_ASSET" "${ROOTFS}/usr/share/icons/hicolor/128x128/apps/org.eonos.AppletDrawer.png"
+
+# Install automatic background GitHub OTA updater (active only on disk-installed systems).
+mkdir -p "${ROOTFS}/etc/periodic/hourly" "${ROOTFS}/etc/NetworkManager/dispatcher.d"
+cat > "${ROOTFS}/etc/periodic/hourly/eon-ota-sync" <<'EOF'
+#!/bin/sh
+[ -x /usr/bin/eon-update ] || exit 0
+exec /usr/bin/eon-update --auto
+EOF
+chmod 0755 "${ROOTFS}/etc/periodic/hourly/eon-ota-sync"
+
+cat > "${ROOTFS}/etc/NetworkManager/dispatcher.d/90-eon-ota" <<'EOF'
+#!/bin/sh
+case "${2:-}" in
+    up|connectivity-change)
+        [ -x /usr/bin/eon-update ] || exit 0
+        (
+            sleep 5
+            exec /usr/bin/eon-update --auto
+        ) >/dev/null 2>&1 &
+        ;;
+esac
+EOF
+chmod 0755 "${ROOTFS}/etc/NetworkManager/dispatcher.d/90-eon-ota"
 
 chroot_exec gtk-update-icon-cache -f -t /usr/share/icons/hicolor || true
 

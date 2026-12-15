@@ -1,0 +1,22 @@
+(
+    acceleration: None,
+    calibration: None,
+    click_method: None,
+    disable_while_typing: Some(true),
+    left_handed: None,
+    middle_button_emulation: None,
+    rotation_angle: None,
+    scroll_config: Some((
+        method: Some(TwoFinger),
+        natural_scroll: Some(true),
+        scroll_button: None,
+        scroll_factor: None,
+    )),
+    tap_config: Some((
+        enabled: true,
+        button_map: Some(LeftRightMiddle),
+        drag: true,
+        drag_lock: false,
+    )),
+    map_to_output: None,
+)

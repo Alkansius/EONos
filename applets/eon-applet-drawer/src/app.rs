@@ -10,7 +10,6 @@ use crate::desktop::{self, AppEntry};
 
 const APPS_BTN_PNG: &[u8] = include_bytes!("../../../assets/eon-apps-button.png");
 const CYAN: Color = Color::from_rgb(0.216, 0.780, 0.788);
-const BADGE_BG: Color = Color::from_rgba(0.08, 0.10, 0.125, 0.90);
 
 pub struct EonDrawer {
     core: cosmic::Core,
@@ -149,7 +148,7 @@ impl cosmic::Application for EonDrawer {
             .as_ref()
             .is_some_and(|c| c.width > 0.0 && c.height > 0.0);
 
-        let icon_side = if in_overflow { 28.0 } else { 40.0 };
+        let icon_side = if in_overflow { 31.0 } else { 44.0 };
         let img = image(self.btn_handle.clone())
             .width(Length::Fixed(icon_side))
             .height(Length::Fixed(icon_side));
@@ -279,20 +278,11 @@ impl cosmic::Application for EonDrawer {
 }
 
 fn app_grid_tile<'a>(app: &'a AppEntry, idx: usize) -> Element<'a, Message> {
-    let icon_badge = container(icon::from_name(app.icon.as_str()).size(30))
-        .width(Length::Fixed(52.0))
-        .height(Length::Fixed(52.0))
-        .center_x(Length::Fixed(52.0))
-        .center_y(Length::Fixed(52.0))
-        .style(|_| container::Style {
-            background: Some(BADGE_BG.into()),
-            border: Border {
-                radius: 26.0.into(),
-                width: 1.2,
-                color: Color::from_rgba(0.216, 0.780, 0.788, 0.42),
-            },
-            ..Default::default()
-        });
+    let icon_badge = container(icon::from_name(app.icon.as_str()).size(40))
+        .width(Length::Fixed(48.0))
+        .height(Length::Fixed(48.0))
+        .center_x(Length::Fixed(48.0))
+        .center_y(Length::Fixed(48.0));
 
     let tile_content = column![
         icon_badge,

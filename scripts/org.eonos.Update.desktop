@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=System Update
+Name[uk]=Оновлення системи
+GenericName=Eon OS Updater
+GenericName[uk]=Оновлення системи Eon OS
+Comment=Update Eon OS components from GitHub, Alpine packages, and Flatpak apps
+Comment[uk]=Оновити компоненти Eon OS із GitHub, пакети Alpine та застосунки Flatpak
+Exec=eon-update --pause
+Icon=system-software-update
+Terminal=true
+Categories=System;Settings;
+Keywords=update;upgrade;ota;apk;flatpak;github;оновлення;система;
+StartupNotify=true

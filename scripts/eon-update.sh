@@ -1,0 +1,718 @@
+#!/bin/sh
+# Eon OS System & GitHub OTA Updater.
+# Syncs system configurations, scripts, icons, cursor/panel settings, and
+# COSMIC panel applets (preferring verified prebuilt musl bundles from
+# GitHub ota-latest prerelease), upgrades Alpine apk packages (rebuilding
+# disk initramfs automatically on kernel upgrades), and updates Flatpak apps.
+
+set -eu
+
+REPO_SLUG="Alkansius/EONos"
+REPO_URL="https://github.com/${REPO_SLUG}.git"
+BRANCH="main"
+STATE_DIR="/var/lib/eon-update"
+STATE_FILE="${STATE_DIR}/state"
+LOG_FILE="/var/log/eon-update.log"
+LOCK_FILE="/run/eon-update.lock"
+
+AUTO_MODE=0
+CHECK_ONLY=0
+SKIP_APK=0
+SKIP_FLATPAK=0
+SKIP_APPLETS=0
+NO_RESTART=0
+FORCE=0
+PAUSE_END=0
+APPLETS_FROM_DIR=""
+
+usage() {
+    cat <<'EOF'
+Usage: eon-update [OPTIONS]
+
+Check for and install Eon OS updates from GitHub (configs, scripts, applets),
+Alpine Linux apk repositories, and Flatpak (Flathub).
+
+Options:
+  --check                   Check for available updates without installing
+  --auto                    Background OTA mode (installed systems only, skips
+                            heavy native Rust compilation if prebuilt bundle is pending)
+  --applets-from-dir <DIR>  Install prebuilt musl applet binaries from DIR
+  --no-apk                  Skip Alpine apk package upgrade
+  --no-flatpak              Skip Flatpak application updates
+  --no-applets              Skip updating eon-applet-hub / eon-applet-drawer
+  --no-restart              Do not reload cosmic-panel after updating
+  --pause                   Wait for Enter before exiting (used by desktop shortcut)
+  --force                   Re-sync GitHub snapshot even if commit matches state,
+                            and bypass /etc/alpine-release check
+  -h, --help                Show this help message and exit
+EOF
+}
+
+log() {
+    msg="[eon-update] $(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo 'now') $*"
+    printf '%s\n' "$msg"
+    if [ "$AUTO_MODE" -eq 1 ] && [ -w "$(dirname "$LOG_FILE")" ] 2>/dev/null; then
+        printf '%s\n' "$msg" >> "$LOG_FILE" 2>/dev/null || true
+    fi
+}
+
+die() {
+    printf '[eon-update] ERROR: %s\n' "$*" >&2
+    exit 1
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --check)
+            CHECK_ONLY=1
+            shift
+            ;;
+        --auto)
+            AUTO_MODE=1
+            shift
+            ;;
+        --applets-from-dir|--from-dir)
+            [ $# -ge 2 ] || die "$1 requires a directory path"
+            APPLETS_FROM_DIR="$2"
+            shift 2
+            ;;
+        --no-apk)
+            SKIP_APK=1
+            shift
+            ;;
+        --no-flatpak)
+            SKIP_FLATPAK=1
+            shift
+            ;;
+        --no-applets)
+            SKIP_APPLETS=1
+            shift
+            ;;
+        --no-restart)
+            NO_RESTART=1
+            shift
+            ;;
+        --pause)
+            PAUSE_END=1
+            shift
+            ;;
+        --force)
+            FORCE=1
+            shift
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            die "Unknown option: $1 (use --help for usage)"
+            ;;
+    esac
+done
+
+pause_if_requested() {
+    if [ "$PAUSE_END" -eq 1 ]; then
+        printf '\nPress Enter to close...'
+        read -r _dummy || true
+    fi
+}
+
+if [ "$FORCE" -ne 1 ] && [ ! -f /etc/alpine-release ]; then
+    die "This updater targets installed Eon OS / Alpine Linux systems (/etc/alpine-release not found)."
+fi
+
+is_installed_system() {
+    if [ -f /etc/eon-installed ]; then
+        return 0
+    fi
+    if [ -f /etc/alpine-release ] && [ ! -f /usr/share/applications/eon-installer.desktop ]; then
+        return 0
+    fi
+    return 1
+}
+
+if [ "$AUTO_MODE" -eq 1 ] && [ "$FORCE" -ne 1 ]; then
+    if ! is_installed_system; then
+        exit 0
+    fi
+fi
+
+if [ "$(id -u)" -eq 0 ]; then
+    SUDO=""
+elif command -v doas >/dev/null 2>&1; then
+    SUDO="doas"
+elif command -v sudo >/dev/null 2>&1; then
+    SUDO="sudo"
+else
+    [ "$CHECK_ONLY" -eq 1 ] && SUDO="" || die "Root privileges required (doas or sudo)."
+fi
+
+run_priv() {
+    if [ -n "$SUDO" ]; then
+        "$SUDO" "$@"
+    else
+        "$@"
+    fi
+}
+
+if [ "$CHECK_ONLY" -eq 0 ] && [ "$FORCE" -ne 1 ] && [ "$(id -u)" -ne 0 ]; then
+    set --
+    [ "$AUTO_MODE" -eq 1 ] && set -- "$@" --auto
+    [ "$SKIP_APK" -eq 1 ] && set -- "$@" --no-apk
+    [ "$SKIP_FLATPAK" -eq 1 ] && set -- "$@" --no-flatpak
+    [ "$SKIP_APPLETS" -eq 1 ] && set -- "$@" --no-applets
+    [ "$NO_RESTART" -eq 1 ] && set -- "$@" --no-restart
+    [ "$PAUSE_END" -eq 1 ] && set -- "$@" --pause
+    [ -n "$APPLETS_FROM_DIR" ] && set -- "$@" --applets-from-dir "$APPLETS_FROM_DIR"
+    exec "$SUDO" "$0" "$@"
+fi
+
+load_state() {
+    EON_REPO_SHA=""
+    EON_APPLETS_HASH=""
+    EON_WANTED_APPLETS_HASH=""
+    EON_CONFIG_HASH=""
+    if [ -f "$STATE_FILE" ]; then
+        # shellcheck disable=SC1090
+        . "$STATE_FILE" 2>/dev/null || true
+    fi
+}
+
+save_state() {
+    mkdir -p "$STATE_DIR"
+    cat > "${STATE_FILE}.tmp" <<EOF
+EON_REPO_SHA='${EON_REPO_SHA}'
+EON_APPLETS_HASH='${EON_APPLETS_HASH}'
+EON_WANTED_APPLETS_HASH='${EON_WANTED_APPLETS_HASH}'
+EON_CONFIG_HASH='${EON_CONFIG_HASH}'
+EON_LAST_SYNC='$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo unknown)'
+EOF
+    chmod 0644 "${STATE_FILE}.tmp"
+    mv "${STATE_FILE}.tmp" "$STATE_FILE"
+}
+
+fetch_remote_sha() {
+    sha=""
+    if command -v curl >/dev/null 2>&1; then
+        sha="$(curl -fsSL --connect-timeout 6 --max-time 15 \
+            -H 'Accept: application/vnd.github.sha' \
+            -H 'User-Agent: eon-update' \
+            "https://api.github.com/repos/${REPO_SLUG}/commits/${BRANCH}" 2>/dev/null | tr -dc '0-9a-fA-F' | cut -c1-40 || true)"
+    fi
+    if [ "${#sha}" -ne 40 ] && command -v git >/dev/null 2>&1; then
+        sha="$(git ls-remote "$REPO_URL" "refs/heads/${BRANCH}" 2>/dev/null | awk 'NR==1{print $1}' | cut -c1-40 || true)"
+    fi
+    if [ "${#sha}" -eq 40 ]; then
+        printf '%s\n' "$sha"
+        return 0
+    fi
+    return 1
+}
+
+check_not_glibc_binary() {
+    bin_path="$1"
+    if LC_ALL=C tr -cd '\n -~' < "$bin_path" | grep -Fq 'ld-linux-x86-64.so.2'; then
+        return 1
+    fi
+    return 0
+}
+
+compute_applets_hash() {
+    root_dir="$1"
+    if [ -d "${root_dir}/applets" ] && [ -f "${root_dir}/assets/eon-apps-button.png" ]; then
+        (
+            cd "$root_dir"
+            {
+                find applets -path '*/target' -prune -o -type f -print
+                printf '%s\n' assets/eon-apps-button.png
+            } | LC_ALL=C sort | xargs sha256sum | sha256sum | awk '{print $1}'
+        )
+    fi
+}
+
+compute_config_hash() {
+    root_dir="$1"
+    if [ -d "${root_dir}/config/cosmic" ]; then
+        (
+            cd "$root_dir"
+            find config/cosmic -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | awk '{print $1}'
+        )
+    fi
+}
+
+notify_desktop() {
+    title="$1"
+    body="$2"
+    command -v notify-send >/dev/null 2>&1 || return 0
+    for bus in /run/user/*/bus; do
+        [ -S "$bus" ] || continue
+        uid="$(basename "$(dirname "$bus")")"
+        user_name="$(awk -F: -v u="$uid" '$3 == u { print $1; exit }' /etc/passwd 2>/dev/null || true)"
+        [ -n "$user_name" ] || continue
+        env EON_N_TITLE="$title" EON_N_BODY="$body" \
+            su -s /bin/sh "$user_name" -c \
+            "DBUS_SESSION_BUS_ADDRESS='unix:path=${bus}' notify-send -a 'Eon OS' -i system-software-update -- \"\$EON_N_TITLE\" \"\$EON_N_BODY\"" \
+            >/dev/null 2>&1 || true
+    done
+}
+
+install_prebuilt_ota_applets() {
+    expected_hash="$1"
+    ota_dir="${WORK_DIR}/ota-bundle"
+    mkdir -p "$ota_dir"
+    base_dl="https://github.com/${REPO_SLUG}/releases/download/ota-latest"
+
+    log "Checking prebuilt musl applet bundle (ota-latest)..."
+    curl -fsSL --connect-timeout 8 --max-time 120 \
+        "${base_dl}/eon-applets-x86_64-musl.tar.gz" -o "${ota_dir}/bundle.tar.gz" || return 1
+    curl -fsSL --connect-timeout 8 --max-time 30 \
+        "${base_dl}/eon-applets-x86_64-musl.tar.gz.sha256" -o "${ota_dir}/bundle.sha256" || return 1
+
+    expected_tar_sha="$(awk 'NR==1{print $1}' "${ota_dir}/bundle.sha256")"
+    actual_tar_sha="$(sha256sum "${ota_dir}/bundle.tar.gz" | awk '{print $1}')"
+    if [ -z "$expected_tar_sha" ] || [ "$expected_tar_sha" != "$actual_tar_sha" ]; then
+        log "OTA tarball SHA-256 verification failed."
+        return 1
+    fi
+
+    mkdir -p "${ota_dir}/unpack"
+    tar -xzf "${ota_dir}/bundle.tar.gz" -C "${ota_dir}/unpack" || return 1
+    if [ ! -f "${ota_dir}/unpack/eon-applet-hub" ]; then
+        return 1
+    fi
+    if ! check_not_glibc_binary "${ota_dir}/unpack/eon-applet-hub"; then
+        log "Rejected non-musl OTA applet binary."
+        return 1
+    fi
+
+    if [ -n "$expected_hash" ] && [ -f "${ota_dir}/unpack/applets-src.sha256" ]; then
+        bundle_hash="$(tr -d '[:space:]' < "${ota_dir}/unpack/applets-src.sha256")"
+        if [ "$bundle_hash" != "$expected_hash" ]; then
+            log "Prebuilt ota-latest bundle is still from an older applet source (${bundle_hash}; want ${expected_hash})."
+            return 2
+        fi
+    fi
+
+    if [ -x /usr/bin/eon-update-applets ]; then
+        /usr/bin/eon-update-applets --from-dir "${ota_dir}/unpack" --no-restart
+    else
+        install -m 0755 "${ota_dir}/unpack/eon-applet-hub" /usr/bin/eon-applet-hub
+        [ -f "${ota_dir}/unpack/eon-applet-drawer" ] && install -m 0755 "${ota_dir}/unpack/eon-applet-drawer" /usr/bin/eon-applet-drawer
+        [ -f "${ota_dir}/unpack/org.eonos.AppletHub.desktop" ] && install -m 0644 "${ota_dir}/unpack/org.eonos.AppletHub.desktop" /usr/share/applications/org.eonos.AppletHub.desktop
+        [ -f "${ota_dir}/unpack/org.eonos.AppletDrawer.desktop" ] && install -m 0644 "${ota_dir}/unpack/org.eonos.AppletDrawer.desktop" /usr/share/applications/org.eonos.AppletDrawer.desktop
+    fi
+    return 0
+}
+
+sync_managed_cosmic_files() {
+    src_cfg="$1"
+    [ -d "$src_cfg" ] || return 0
+
+    mkdir -p /usr/share/cosmic /etc/skel/.config/cosmic
+    cp -af "${src_cfg}/." /usr/share/cosmic/
+    cp -af "${src_cfg}/." /etc/skel/.config/cosmic/
+    if [ -d /var/lib/cosmic-greeter/.config/cosmic ]; then
+        cp -af "${src_cfg}/." /var/lib/cosmic-greeter/.config/cosmic/
+        chown -R cosmic-greeter:cosmic-greeter /var/lib/cosmic-greeter/.config/cosmic 2>/dev/null || true
+    fi
+
+    # Propagate safe Eon system defaults (panel, cursor, window buttons, shortcuts)
+    # to active user profiles without overwriting custom layouts or favorites.
+    managed_keys="
+        com.system76.CosmicPanel.Panel/v1/size
+        com.system76.CosmicComp/v1/cursor_size
+        com.system76.CosmicComp/v1/active_hint
+        com.system76.CosmicTk/v1/icon_theme
+        com.system76.CosmicTk/v1/show_maximize
+        com.system76.CosmicTk/v1/show_minimize
+        com.system76.CosmicTheme.Dark/v2/cursor_theme
+        com.system76.CosmicTheme.Dark.Builder/v2/cursor_theme
+        com.system76.CosmicTheme.Light/v2/cursor_theme
+        com.system76.CosmicTheme.Light.Builder/v2/cursor_theme
+        com.system76.CosmicSettings.Shortcuts/v1/custom
+    "
+    for home_dir in /home/*; do
+        [ -d "${home_dir}/.config/cosmic" ] || continue
+        u="$(basename "$home_dir")"
+        for rel in $managed_keys; do
+            if [ -f "${src_cfg}/${rel}" ]; then
+                mkdir -p "$(dirname "${home_dir}/.config/cosmic/${rel}")"
+                install -m 0644 "${src_cfg}/${rel}" "${home_dir}/.config/cosmic/${rel}"
+            fi
+        done
+        if [ -f "${src_cfg}/com.system76.CosmicComp/v1/input_touchpad" ] && [ ! -f "${home_dir}/.config/cosmic/com.system76.CosmicComp/v1/input_touchpad" ]; then
+            mkdir -p "${home_dir}/.config/cosmic/com.system76.CosmicComp/v1"
+            install -m 0644 "${src_cfg}/com.system76.CosmicComp/v1/input_touchpad" "${home_dir}/.config/cosmic/com.system76.CosmicComp/v1/input_touchpad"
+        fi
+        chown -R "${u}:${u}" "${home_dir}/.config/cosmic" 2>/dev/null || true
+    done
+}
+
+sync_system_files_from_repo() {
+    src="$1"
+
+    cp -f "${src}/scripts/update-applets.sh" /usr/bin/eon-update-applets.new && chmod 0755 /usr/bin/eon-update-applets.new && mv -f /usr/bin/eon-update-applets.new /usr/bin/eon-update-applets
+    if [ -f "${src}/scripts/eon-update.sh" ]; then
+        cp -f "${src}/scripts/eon-update.sh" /usr/bin/eon-update.new
+        chmod 0755 /usr/bin/eon-update.new
+        mv -f /usr/bin/eon-update.new /usr/bin/eon-update
+    fi
+    [ -f "${src}/scripts/org.eonos.Update.desktop" ] && install -m 0644 "${src}/scripts/org.eonos.Update.desktop" /usr/share/applications/org.eonos.Update.desktop
+
+    for d in "${src}/applets/desktop"/*.desktop; do
+        [ -f "$d" ] || continue
+        install -m 0644 "$d" "/usr/share/applications/$(basename "$d")"
+    done
+    if [ -f /usr/share/applications/org.eonos.AppletHub.desktop ] && ! grep -q '^X-HostWaylandDisplay=' /usr/share/applications/org.eonos.AppletHub.desktop; then
+        awk '{print} /^X-CosmicHoverPopup=/{print "X-HostWaylandDisplay=true"; added=1} END{if(!added) print "X-HostWaylandDisplay=true"}' \
+            /usr/share/applications/org.eonos.AppletHub.desktop > "${WORK_DIR}/org.eonos.AppletHub.desktop"
+        install -m 0644 "${WORK_DIR}/org.eonos.AppletHub.desktop" /usr/share/applications/org.eonos.AppletHub.desktop
+    fi
+
+    if [ -f "${src}/assets/eon-apps-button.png" ]; then
+        mkdir -p /usr/share/icons/hicolor/128x128/apps
+        install -m 0644 "${src}/assets/eon-apps-button.png" /usr/share/icons/hicolor/128x128/apps/org.eonos.AppletDrawer.png
+    fi
+
+    if [ -d "${src}/wallpapers" ]; then
+        mkdir -p /usr/share/backgrounds/eon
+        cp -af "${src}/wallpapers/." /usr/share/backgrounds/eon/
+    fi
+
+    if [ -f "${src}/config/cosmic/com.system76.CosmicComp/v1/cursor_size" ] && [ ! -d /usr/share/icons/breeze_cursors/cursors ]; then
+        apk add --no-cache breeze-cursors >/dev/null 2>&1 || true
+    fi
+    if [ -d /usr/share/icons/breeze_cursors/cursors ]; then
+        mkdir -p /usr/share/icons/default
+        printf '[Icon Theme]\nInherits=breeze_cursors\n' > /usr/share/icons/default/index.theme
+        chmod 0644 /usr/share/icons/default/index.theme
+        for gtk_ver in gtk-3.0 gtk-4.0; do
+            ini="/etc/xdg/${gtk_ver}/settings.ini"
+            if [ -f "$ini" ]; then
+                awk '!/^gtk-cursor-theme-name=/ && !/^gtk-cursor-theme-size=/ { print }' "$ini" > "${WORK_DIR}/gtk_ini"
+                printf 'gtk-cursor-theme-name=breeze_cursors\ngtk-cursor-theme-size=20\n' >> "${WORK_DIR}/gtk_ini"
+                install -m 0644 "${WORK_DIR}/gtk_ini" "$ini"
+            fi
+        done
+        if [ -f /usr/libexec/eon-start-cosmic ] && ! grep -q 'XCURSOR_THEME=' /usr/libexec/eon-start-cosmic; then
+            awk '
+                /exec \/usr\/bin\/start-cosmic/ {
+                    print "export XCURSOR_THEME=\"${XCURSOR_THEME:-breeze_cursors}\""
+                    print "export XCURSOR_SIZE=\"${XCURSOR_SIZE:-20}\""
+                }
+                { print }
+            ' /usr/libexec/eon-start-cosmic > "${WORK_DIR}/eon-start-cosmic"
+            install -m 0755 "${WORK_DIR}/eon-start-cosmic" /usr/libexec/eon-start-cosmic
+        fi
+    fi
+
+    sync_managed_cosmic_files "${src}/config/cosmic"
+
+    # Sync hardware support packages, udev backlight/hwdb rules, and OpenRC coldplug/NM ordering.
+    missing_hw=""
+    for hw_pkg in brightnessctl brightnessctl-udev eudev-hwids hwdata iw libinput libinput-udev networkmanager-cli networkmanager-tui pciutils usbutils; do
+        apk info -e "$hw_pkg" >/dev/null 2>&1 || missing_hw="${missing_hw} ${hw_pkg}"
+    done
+    if [ -n "$missing_hw" ]; then
+        log "Installing missing hardware/network/backlight packages:${missing_hw}"
+        # shellcheck disable=SC2086
+        apk add --no-cache $missing_hw >/dev/null 2>&1 || true
+    fi
+
+    mkdir -p /etc/udev/rules.d /etc/NetworkManager/conf.d /etc/conf.d /etc/init.d
+    cat > /etc/udev/rules.d/85-eon-backlight.rules <<'EOF_BL'
+# Allow desktop session users in the 'video' group to adjust screen backlight via sysfs.
+ACTION=="add|change", SUBSYSTEM=="backlight", RUN+="/bin/chgrp video /sys/class/backlight/%k/brightness", RUN+="/bin/chmod 0664 /sys/class/backlight/%k/brightness"
+EOF_BL
+    chmod 0644 /etc/udev/rules.d/85-eon-backlight.rules
+
+    touch /etc/modules
+    for mod in i2c-dev i2c-hid i2c-hid-acpi hid-multitouch elan_i2c synaptics_i2c psmouse; do
+        grep -qx "$mod" /etc/modules 2>/dev/null || printf '%s\n' "$mod" >> /etc/modules
+    done
+
+    cat > /etc/NetworkManager/conf.d/10-eon-network.conf <<'EOF_NM_CONF'
+[main]
+plugins=keyfile
+
+[ifupdown]
+managed=true
+
+[device]
+wifi.scan-rand-mac-address=no
+
+[connection]
+wifi.powersave=2
+EOF_NM_CONF
+    chmod 0644 /etc/NetworkManager/conf.d/10-eon-network.conf
+
+    cat > /etc/conf.d/networkmanager <<'EOF_NM_CONFD'
+rc_need="dbus"
+rc_after="udev-settle hwdrivers modules eon-hw-ready"
+EOF_NM_CONFD
+    chmod 0644 /etc/conf.d/networkmanager
+
+    cat > /etc/init.d/eon-hw-ready <<'EOF_HW_INIT'
+#!/sbin/openrc-run
+
+description="Coldplug input, backlight, and Wi-Fi hardware and normalize runtime permissions"
+
+depend() {
+    need sysfs udev
+    after modules hwdrivers udev-settle udev-postmount
+    before networkmanager cosmic-greeter-daemon cosmic-greeter
+}
+
+start() {
+    ebegin "Finalizing hardware initialization (input, backlight, Wi-Fi)"
+    find /sys/devices -name modalias -type f -print0 2>/dev/null \
+        | xargs -0 sort -u \
+        | xargs modprobe -b -a 2>/dev/null || true
+
+    if command -v udevadm >/dev/null 2>&1; then
+        udevadm trigger --type=subsystems --action=add >/dev/null 2>&1 || true
+        udevadm trigger --type=devices --action=change --subsystem-match=input --subsystem-match=backlight >/dev/null 2>&1 || true
+        udevadm trigger --type=devices --action=add --subsystem-match=net >/dev/null 2>&1 || true
+        udevadm settle --timeout=5 >/dev/null 2>&1 || true
+    fi
+
+    for bl in /sys/class/backlight/*/brightness; do
+        [ -e "$bl" ] || continue
+        chgrp video "$bl" 2>/dev/null || true
+        chmod 0664 "$bl" 2>/dev/null || true
+    done
+
+    if command -v rfkill >/dev/null 2>&1; then
+        rfkill unblock wifi >/dev/null 2>&1 || true
+    fi
+    eend 0
+}
+EOF_HW_INIT
+    chmod 0755 /etc/init.d/eon-hw-ready
+
+    if command -v rc-update >/dev/null 2>&1; then
+        rc-update add sysfs sysinit >/dev/null 2>&1 || true
+        rc-update add eon-hw-ready boot >/dev/null 2>&1 || true
+    fi
+
+    if command -v udevadm >/dev/null 2>&1; then
+        if [ ! -s /etc/udev/hwdb.bin ] && [ ! -s /usr/lib/udev/hwdb.bin ]; then
+            udevadm hwdb --update >/dev/null 2>&1 || true
+        fi
+        udevadm control --reload-rules >/dev/null 2>&1 || true
+        udevadm trigger --type=devices --action=change --subsystem-match=backlight >/dev/null 2>&1 || true
+    fi
+    for bl in /sys/class/backlight/*/brightness; do
+        [ -e "$bl" ] || continue
+        chgrp video "$bl" 2>/dev/null || true
+        chmod 0664 "$bl" 2>/dev/null || true
+    done
+    command -v rfkill >/dev/null 2>&1 && rfkill unblock wifi >/dev/null 2>&1 || true
+
+    # Ensure background hourly + NetworkManager online OTA triggers stay installed on disk systems.
+    if is_installed_system; then
+        mkdir -p /etc/periodic/hourly /etc/NetworkManager/dispatcher.d
+        cat > /etc/periodic/hourly/eon-ota-sync <<'EOF_CRON'
+#!/bin/sh
+[ -x /usr/bin/eon-update ] || exit 0
+exec /usr/bin/eon-update --auto
+EOF_CRON
+        chmod 0755 /etc/periodic/hourly/eon-ota-sync
+
+        cat > /etc/NetworkManager/dispatcher.d/90-eon-ota <<'EOF_NM'
+#!/bin/sh
+case "${2:-}" in
+    up|connectivity-change)
+        [ -x /usr/bin/eon-update ] || exit 0
+        (
+            sleep 5
+            exec /usr/bin/eon-update --auto
+        ) >/dev/null 2>&1 &
+        ;;
+esac
+EOF_NM
+        chmod 0755 /etc/NetworkManager/dispatcher.d/90-eon-ota
+
+        if [ -x /etc/init.d/crond ] && command -v rc-update >/dev/null 2>&1; then
+            rc-update add crond default >/dev/null 2>&1 || true
+            rc-service crond status >/dev/null 2>&1 || rc-service crond start >/dev/null 2>&1 || true
+        fi
+    fi
+
+    gtk-update-icon-cache -f -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
+}
+
+load_state
+
+if [ "$CHECK_ONLY" -eq 1 ]; then
+    printf 'Installed Eon repo commit : %s\n' "${EON_REPO_SHA:-none}"
+    if remote_sha="$(fetch_remote_sha)"; then
+        printf 'GitHub %s commit      : %s\n' "$BRANCH" "$remote_sha"
+        if [ "$remote_sha" != "$EON_REPO_SHA" ]; then
+            printf 'GitHub OTA status         : UPDATE AVAILABLE\n'
+        else
+            printf 'GitHub OTA status         : up to date\n'
+        fi
+    else
+        printf 'GitHub OTA status         : unreachable (offline)\n'
+    fi
+    if [ "$SKIP_APK" -eq 0 ] && command -v apk >/dev/null 2>&1; then
+        printf '\nAlpine apk pending updates:\n'
+        apk upgrade --simulate --available 2>/dev/null || true
+    fi
+    if [ "$SKIP_FLATPAK" -eq 0 ] && command -v flatpak >/dev/null 2>&1; then
+        printf '\nFlatpak pending updates:\n'
+        flatpak remote-ls --updates 2>/dev/null || true
+    fi
+    pause_if_requested
+    exit 0
+fi
+
+# Prevent overlapping cron / dispatcher / manual update runs.
+mkdir -p /run "$STATE_DIR"
+exec 9>"$LOCK_FILE"
+if ! flock -n 9; then
+    log "Another eon-update instance is already running; exiting."
+    exit 0
+fi
+
+WORK_DIR="$(mktemp -d)"
+trap 'rm -rf "$WORK_DIR"' EXIT INT TERM
+
+UPDATED_ITEMS=""
+NEED_PANEL_RELOAD=0
+NEED_REBOOT=0
+
+# 1. Manual local prebuilt applet override if supplied explicitly
+if [ -n "$APPLETS_FROM_DIR" ] && [ "$SKIP_APPLETS" -eq 0 ]; then
+    log "Installing prebuilt applets from ${APPLETS_FROM_DIR}..."
+    /usr/bin/eon-update-applets --from-dir "$APPLETS_FROM_DIR" --no-restart
+    NEED_PANEL_RELOAD=1
+    UPDATED_ITEMS="${UPDATED_ITEMS} applets(local)"
+fi
+
+# 2. Fetch and sync latest GitHub repository components
+if remote_sha="$(fetch_remote_sha)"; then
+    need_repo_sync=0
+    [ "$FORCE" -eq 1 ] && need_repo_sync=1
+    [ "$remote_sha" != "$EON_REPO_SHA" ] && need_repo_sync=1
+
+    # Also wake up if applets build finished later in CI than the repo commit.
+    if [ "$need_repo_sync" -eq 0 ] && [ "$SKIP_APPLETS" -eq 0 ] && [ -n "$EON_APPLETS_HASH" ]; then
+        :
+    fi
+
+    tar_url="https://codeload.github.com/${REPO_SLUG}/tar.gz/${remote_sha}"
+    if [ "$need_repo_sync" -eq 1 ]; then
+        log "Fetching GitHub snapshot (${remote_sha})..."
+        if curl -fsSL --connect-timeout 8 --max-time 120 "$tar_url" -o "${WORK_DIR}/repo.tar.gz"; then
+            mkdir -p "${WORK_DIR}/src"
+            tar -xzf "${WORK_DIR}/repo.tar.gz" -C "${WORK_DIR}/src" --strip-components=1
+            SRC_DIR="${WORK_DIR}/src"
+
+            new_cfg_hash="$(compute_config_hash "$SRC_DIR")"
+            new_app_hash="$(compute_applets_hash "$SRC_DIR")"
+
+            log "Syncing Eon OS system scripts, desktop files, icons, and COSMIC presets..."
+            sync_system_files_from_repo "$SRC_DIR"
+            if [ "$new_cfg_hash" != "$EON_CONFIG_HASH" ]; then
+                NEED_PANEL_RELOAD=1
+                UPDATED_ITEMS="${UPDATED_ITEMS} configs"
+            else
+                UPDATED_ITEMS="${UPDATED_ITEMS} scripts"
+            fi
+            EON_REPO_SHA="$remote_sha"
+            EON_CONFIG_HASH="$new_cfg_hash"
+            EON_WANTED_APPLETS_HASH="$new_app_hash"
+            save_state
+        else
+            log "Failed to download GitHub archive; continuing with package checks."
+        fi
+    else
+        log "GitHub components already at latest commit (${remote_sha})."
+    fi
+
+    if [ "$SKIP_APPLETS" -eq 0 ] && [ -z "$APPLETS_FROM_DIR" ]; then
+        if [ "$EON_WANTED_APPLETS_HASH" != "$EON_APPLETS_HASH" ] || [ ! -x /usr/bin/eon-applet-hub ] || [ "$FORCE" -eq 1 ]; then
+            rc=0
+            install_prebuilt_ota_applets "$EON_WANTED_APPLETS_HASH" || rc=$?
+            if [ "$rc" -eq 0 ]; then
+                EON_APPLETS_HASH="$EON_WANTED_APPLETS_HASH"
+                NEED_PANEL_RELOAD=1
+                UPDATED_ITEMS="${UPDATED_ITEMS} applets"
+                save_state
+            elif [ "$AUTO_MODE" -eq 0 ]; then
+                log "Falling back to local Cargo build for updated applets..."
+                if /usr/bin/eon-update-applets --repo "$REPO_URL" --branch "$BRANCH" --no-restart; then
+                    EON_APPLETS_HASH="$EON_WANTED_APPLETS_HASH"
+                    NEED_PANEL_RELOAD=1
+                    UPDATED_ITEMS="${UPDATED_ITEMS} applets(built)"
+                    save_state
+                fi
+            else
+                log "Prebuilt OTA bundle not yet ready for commit ${remote_sha}; keeping pending until CI completes."
+                notify_desktop "Eon OS Update Ready" "Оновлення коду віджетів доступне. Запустіть eon-update або дочекайтесь OTA-збірки."
+            fi
+        fi
+    fi
+else
+    log "GitHub unreachable (offline); skipping remote repo sync."
+fi
+
+# 3. Alpine Linux apk system package upgrade (only in interactive mode or when online)
+if [ "$SKIP_APK" -eq 0 ] && command -v apk >/dev/null 2>&1; then
+    kmods_before="$(ls -1 /lib/modules 2>/dev/null | sort | tr '\n' ' ' || true)"
+    log "Checking Alpine apk updates..."
+    if apk update >/dev/null 2>&1; then
+        apk_sim="$(apk upgrade --simulate --available 2>/dev/null || true)"
+        if printf '%s\n' "$apk_sim" | grep -qE 'Upgrading|Installing|Replacing'; then
+            log "Upgrading Alpine system packages..."
+            apk upgrade --available
+            UPDATED_ITEMS="${UPDATED_ITEMS} apk-packages"
+            kmods_after="$(ls -1 /lib/modules 2>/dev/null | sort | tr '\n' ' ' || true)"
+            if [ "$kmods_before" != "$kmods_after" ] && [ -x /usr/share/mkinitfs/initramfs-eon-disk ]; then
+                latest_kver="$(ls -1t /lib/modules 2>/dev/null | head -n 1 || true)"
+                if [ -n "$latest_kver" ]; then
+                    log "Kernel updated to ${latest_kver}; regenerating /boot/initramfs-lts..."
+                    mkinitfs -C zstd \
+                        -c /etc/mkinitfs/mkinitfs.conf \
+                        -i /usr/share/mkinitfs/initramfs-eon-disk \
+                        -o /boot/initramfs-lts \
+                        "$latest_kver"
+                    NEED_REBOOT=1
+                fi
+            fi
+        else
+            log "Alpine packages are up to date."
+        fi
+    fi
+fi
+
+# 4. Flatpak application updates
+if [ "$SKIP_FLATPAK" -eq 0 ] && command -v flatpak >/dev/null 2>&1; then
+    log "Checking Flatpak updates..."
+    if flatpak remote-ls --updates 2>/dev/null | grep -q .; then
+        flatpak update -y --noninteractive || true
+        UPDATED_ITEMS="${UPDATED_ITEMS} flatpak"
+    fi
+fi
+
+if [ "$NEED_PANEL_RELOAD" -eq 1 ] && [ "$NO_RESTART" -eq 0 ] && command -v pkill >/dev/null 2>&1; then
+    if pgrep -x cosmic-panel >/dev/null 2>&1; then
+        log "Restarting cosmic-panel to apply updated applets and sizing..."
+        pkill -x cosmic-panel || true
+    fi
+fi
+
+if [ -n "$UPDATED_ITEMS" ]; then
+    log "Updated:${UPDATED_ITEMS}"
+    if [ "$NEED_REBOOT" -eq 1 ]; then
+        notify_desktop "Eon OS оновлено" "Оновлено ядро та компоненти (${UPDATED_ITEMS}). Перезавантажте ПК для нового ядра."
+    else
+        notify_desktop "Eon OS оновлено" "Встановлено оновлення:${UPDATED_ITEMS}. Для змін курсора перезайдіть у сесію."
+    fi
+else
+    log "Everything is up to date."
+fi
+
+pause_if_requested

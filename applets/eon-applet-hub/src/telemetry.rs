@@ -177,6 +177,8 @@ pub fn apply_brightness(pct: f32, device: Option<&str>, max_val: u64) {
         if fs::write(&sys_path, raw.to_string()).is_ok() {
             return;
         }
+        let raw_s = raw.to_string();
+        spawn_detached("brightnessctl", &["-d", name, "set", &raw_s]);
         // Use elogind/logind SetBrightness D-Bus call on session auto (no root needed).
         let raw_arg = format!("uint32:{raw}");
         spawn_detached(
@@ -192,12 +194,16 @@ pub fn apply_brightness(pct: f32, device: Option<&str>, max_val: u64) {
                 &raw_arg,
             ],
         );
+        return;
     }
     let pct_str = format!("{}%", (clamped * 100.0).round() as u32);
     spawn_detached("brightnessctl", &["set", &pct_str]);
 }
 
 pub fn toggle_wifi(enable: bool) {
+    if enable {
+        spawn_detached("rfkill", &["unblock", "wifi"]);
+    }
     let state = if enable { "on" } else { "off" };
     spawn_detached("nmcli", &["radio", "wifi", state]);
 }
@@ -205,19 +211,6 @@ pub fn toggle_wifi(enable: bool) {
 pub fn toggle_bluetooth(enable: bool) {
     let state = if enable { "on" } else { "off" };
     spawn_detached("bluetoothctl", &["power", state]);
-}
-
-pub fn switch_input_source() {
-    spawn_detached(
-        "dbus-send",
-        &[
-            "--session",
-            "--type=method_call",
-            "--dest=com.system76.CosmicSettingsDaemon",
-            "/com/system76/CosmicSettingsDaemon",
-            "com.system76.CosmicSettingsDaemon.InputSourceSwitch",
-        ],
-    );
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -266,23 +259,21 @@ fn read_xkb_layouts() -> Vec<String> {
 }
 
 pub fn parse_xkb_layouts(ron_content: &str) -> Vec<String> {
-    for line in ron_content.lines() {
-        let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("layout:") {
-            if let Some(start) = rest.find('"')
-                && let Some(end) = rest[start + 1..].find('"')
-            {
-                let raw = &rest[start + 1..start + 1 + end];
-                let mut out = Vec::new();
-                for part in raw.split(',') {
-                    let code = part.trim();
-                    if !code.is_empty() {
-                        out.push(format_layout_code(code));
-                    }
+    if let Some(pos) = ron_content.find("layout:") {
+        let rest = &ron_content[pos + "layout:".len()..];
+        if let Some(start) = rest.find('"')
+            && let Some(end) = rest[start + 1..].find('"')
+        {
+            let raw = &rest[start + 1..start + 1 + end];
+            let mut out = Vec::new();
+            for part in raw.split(',') {
+                let code = part.trim();
+                if !code.is_empty() {
+                    out.push(format_layout_code(code));
                 }
-                if !out.is_empty() {
-                    return out;
-                }
+            }
+            if !out.is_empty() {
+                return out;
             }
         }
     }
@@ -466,10 +457,20 @@ fn read_battery_sysfs() -> (Option<u8>, bool) {
     (None, false)
 }
 
+fn backlight_type_rank(bl_type: &str) -> u8 {
+    match bl_type.trim() {
+        "raw" => 0,
+        "platform" => 1,
+        "firmware" => 2,
+        _ => 3,
+    }
+}
+
 fn read_backlight_sysfs() -> (Option<String>, u64, f32) {
     let Ok(entries) = fs::read_dir("/sys/class/backlight") else {
         return (None, 0, 0.75);
     };
+    let mut best: Option<(u8, String, u64, f32)> = None;
     for entry in entries.flatten() {
         let p = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -477,16 +478,33 @@ fn read_backlight_sysfs() -> (Option<String>, u64, f32) {
             .ok()
             .and_then(|s| s.trim().parse::<u64>().ok())
             .unwrap_or(0);
-        let cur_b = fs::read_to_string(p.join("brightness"))
+        if max_b == 0 {
+            continue;
+        }
+        let cur_b = fs::read_to_string(p.join("actual_brightness"))
             .ok()
             .and_then(|s| s.trim().parse::<u64>().ok())
+            .or_else(|| {
+                fs::read_to_string(p.join("brightness"))
+                    .ok()
+                    .and_then(|s| s.trim().parse::<u64>().ok())
+            })
             .unwrap_or(0);
-        if max_b > 0 {
-            let pct = (cur_b as f32 / max_b as f32).clamp(0.05, 1.0);
-            return (Some(name), max_b, pct);
+        let bl_type = fs::read_to_string(p.join("type")).unwrap_or_default();
+        let rank = backlight_type_rank(&bl_type);
+        let pct = (cur_b as f32 / max_b as f32).clamp(0.05, 1.0);
+        let is_better = match &best {
+            None => true,
+            Some((best_rank, best_name, _, _)) => (rank, &name) < (*best_rank, best_name),
+        };
+        if is_better {
+            best = Some((rank, name, max_b, pct));
         }
     }
-    (None, 0, 0.75)
+    match best {
+        Some((_, name, max_b, pct)) => (Some(name), max_b, pct),
+        None => (None, 0, 0.75),
+    }
 }
 
 fn read_alsa_capture_running() -> bool {
@@ -625,6 +643,15 @@ wlan0: 0000   28.  -82.  -256
     }
 
     #[test]
+    fn parses_single_line_cosmic_xkb_layouts() {
+        let ron = r#"(rules:"",model:"pc105",layout:"us,ua",variant:",",options:Some("grp:alt_shift_toggle"))"#;
+        assert_eq!(
+            parse_xkb_layouts(ron),
+            vec!["En".to_owned(), "Uk".to_owned()]
+        );
+    }
+
+    #[test]
     fn parses_wpctl_streams_for_privacy_dots() {
         let status = "\
 Audio
@@ -637,5 +664,12 @@ Video
         58. pipewire-camera                 [active]
 ";
         assert_eq!(parse_wpctl_active_streams(status), (true, true));
+    }
+
+    #[test]
+    fn ranks_raw_backlight_over_platform_and_firmware() {
+        assert!(backlight_type_rank("raw\n") < backlight_type_rank("platform"));
+        assert!(backlight_type_rank("platform") < backlight_type_rank("firmware"));
+        assert!(backlight_type_rank("firmware") < backlight_type_rank("unknown"));
     }
 }

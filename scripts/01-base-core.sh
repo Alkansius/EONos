@@ -128,9 +128,20 @@ chroot_exec apk add --no-cache \
     plymouth-drm \
     plymouth-themes \
     plymouth-openrc-plugin \
+    brightnessctl \
+    brightnessctl-udev \
+    eudev-hwids \
+    hwdata \
+    iw \
+    libinput \
+    libinput-udev \
     networkmanager \
     networkmanager-openrc \
+    networkmanager-cli \
+    networkmanager-tui \
     networkmanager-wifi \
+    pciutils \
+    usbutils \
     wireless-regdb \
     bluez \
     bluez-openrc \
@@ -317,6 +328,25 @@ ACTION=="add|change", KERNEL=="nvme[0-9]*n[0-9]*", ATTR{queue/scheduler}="none"
 ACTION=="add|change", KERNEL=="sd[a-z]*|mmcblk[0-9]*", ATTR{queue/scheduler}="mq-deadline"
 EOF
 chmod 0644 "${ROOTFS}/etc/udev/rules.d/60-ioschedulers.rules"
+
+cat > "${ROOTFS}/etc/udev/rules.d/85-eon-backlight.rules" <<'EOF'
+# Allow desktop session users in the 'video' group to adjust screen backlight via sysfs.
+ACTION=="add|change", SUBSYSTEM=="backlight", RUN+="/bin/chgrp video /sys/class/backlight/%k/brightness", RUN+="/bin/chmod 0664 /sys/class/backlight/%k/brightness"
+EOF
+chmod 0644 "${ROOTFS}/etc/udev/rules.d/85-eon-backlight.rules"
+
+cat > "${ROOTFS}/etc/modules" <<'EOF'
+af_packet
+ipv6
+i2c-dev
+i2c-hid
+i2c-hid-acpi
+hid-multitouch
+elan_i2c
+synaptics_i2c
+psmouse
+EOF
+chmod 0644 "${ROOTFS}/etc/modules"
 
 cat > "${ROOTFS}/etc/fstab" <<'EOF'
 # <fs>      <mountpoint>  <type>  <opts>                                   <dump> <pass>
@@ -575,21 +605,74 @@ iface lo inet loopback
 EOF
 chmod 0644 "${ROOTFS}/etc/network/interfaces"
 
-mkdir -p "${ROOTFS}/etc/NetworkManager/conf.d"
+mkdir -p "${ROOTFS}/etc/NetworkManager/conf.d" "${ROOTFS}/etc/conf.d" "${ROOTFS}/etc/init.d"
 cat > "${ROOTFS}/etc/NetworkManager/conf.d/10-eon-network.conf" <<'EOF'
 [main]
 plugins=keyfile
 
 [ifupdown]
-managed=false
+managed=true
+
+[device]
+wifi.scan-rand-mac-address=no
+
+[connection]
+wifi.powersave=2
 EOF
 chmod 0644 "${ROOTFS}/etc/NetworkManager/conf.d/10-eon-network.conf"
+
+cat > "${ROOTFS}/etc/conf.d/networkmanager" <<'EOF'
+rc_need="dbus"
+rc_after="udev-settle hwdrivers modules eon-hw-ready"
+EOF
+chmod 0644 "${ROOTFS}/etc/conf.d/networkmanager"
+
+cat > "${ROOTFS}/etc/init.d/eon-hw-ready" <<'EOF'
+#!/sbin/openrc-run
+
+description="Coldplug input, backlight, and Wi-Fi hardware and normalize runtime permissions"
+
+depend() {
+    need sysfs udev
+    after modules hwdrivers udev-settle udev-postmount
+    before networkmanager cosmic-greeter-daemon cosmic-greeter
+}
+
+start() {
+    ebegin "Finalizing hardware initialization (input, backlight, Wi-Fi)"
+    find /sys/devices -name modalias -type f -print0 2>/dev/null \
+        | xargs -0 sort -u \
+        | xargs modprobe -b -a 2>/dev/null || true
+
+    if command -v udevadm >/dev/null 2>&1; then
+        udevadm trigger --type=subsystems --action=add >/dev/null 2>&1 || true
+        udevadm trigger --type=devices --action=change --subsystem-match=input --subsystem-match=backlight >/dev/null 2>&1 || true
+        udevadm trigger --type=devices --action=add --subsystem-match=net >/dev/null 2>&1 || true
+        udevadm settle --timeout=5 >/dev/null 2>&1 || true
+    fi
+
+    for bl in /sys/class/backlight/*/brightness; do
+        [ -e "$bl" ] || continue
+        chgrp video "$bl" 2>/dev/null || true
+        chmod 0664 "$bl" 2>/dev/null || true
+    done
+
+    if command -v rfkill >/dev/null 2>&1; then
+        rfkill unblock wifi >/dev/null 2>&1 || true
+    fi
+    eend 0
+}
+EOF
+chmod 0755 "${ROOTFS}/etc/init.d/eon-hw-ready"
+
+chroot_exec udevadm hwdb --update >/dev/null 2>&1 || true
 
 # Ensure legacy networking and standalone wpa_supplicant never conflict with NetworkManager.
 del_rc_service networking
 del_rc_service wpa_supplicant
 
 # sysinit
+add_rc_service sysfs sysinit
 add_rc_service devfs sysinit
 add_rc_service dmesg sysinit
 add_rc_service hwdrivers sysinit
@@ -608,6 +691,7 @@ add_rc_service localmount boot
 add_rc_service seedrng boot
 add_rc_service zram-init boot
 add_rc_service udev-postmount boot
+add_rc_service eon-hw-ready boot
 
 # Alpine 3.25 ships systemd units (not OpenRC init scripts) for upower and power-profiles-daemon.
 # Provide lightweight supervise-daemon services so org.freedesktop.UPower and

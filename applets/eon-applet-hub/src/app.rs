@@ -1,26 +1,50 @@
 use std::time::Duration;
 
 use cosmic::applet::column as applet_column;
+use cosmic::cctk::cosmic_protocols::keyboard_layout::v1::client::zcosmic_keyboard_layout_v1::ZcosmicKeyboardLayoutV1;
+use cosmic::cctk::wayland_client::{Connection, Proxy, backend::Backend};
+use cosmic::iced::border::Radius;
+use cosmic::iced::event::{
+    self, PlatformSpecific,
+    wayland::{Event as WaylandEvent, OutputEvent},
+};
 use cosmic::iced::platform_specific::shell::wayland::commands::popup::{destroy_popup, get_popup};
+use cosmic::iced::time::Instant;
 use cosmic::iced::widget::{column, container, mouse_area, row, slider, stack};
 use cosmic::iced::{Alignment, Border, Color, Length, Limits, Padding, Subscription, window};
-use cosmic::iced::border::Radius;
 use cosmic::prelude::*;
 use cosmic::theme;
 use cosmic::widget::{self, Canvas, Id, button, icon, scrollable, space, text, toggler};
 
 use crate::ring::TelemetryRing;
 use crate::telemetry::{self, NetKind, PowerCmd, TelemetrySnapshot};
+use crate::wayland;
 
 const CYAN: Color = Color::from_rgb(0.216, 0.780, 0.788);
 const CARD_BG: Color = Color::from_rgba(0.11, 0.125, 0.145, 0.90);
 const PANEL_BTN_BG: Color = Color::from_rgba(0.08, 0.09, 0.105, 0.92);
+const INDICATOR_REVEAL_SECS: u64 = 7;
+const MORPH_OPEN_MS: f32 = 380.0;
+const MORPH_CLOSE_MS: f32 = 480.0;
+
+#[derive(Debug, Clone, Copy)]
+struct MorphAnim {
+    from: f32,
+    to: f32,
+    started_at: Instant,
+    duration: Duration,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HubTab {
     #[default]
     ControlCenter,
     Notifications,
+}
+
+#[derive(Debug, Default)]
+pub struct Flags {
+    pub wayland_connection: Option<Connection>,
 }
 
 pub struct EonHub {
@@ -31,6 +55,12 @@ pub struct EonHub {
     active_tab: HubTab,
     layout_index: usize,
     is_uk: bool,
+    wayland_connection: Option<Connection>,
+    keyboard_layout: Option<ZcosmicKeyboardLayoutV1>,
+    ring_morph: f32,
+    morph_anim: Option<MorphAnim>,
+    indicator_timer_token: u64,
+    snapshot_initialized: bool,
 }
 
 impl Default for EonHub {
@@ -43,6 +73,12 @@ impl Default for EonHub {
             active_tab: HubTab::ControlCenter,
             layout_index: 0,
             is_uk: telemetry::is_ukrainian_locale(),
+            wayland_connection: None,
+            keyboard_layout: None,
+            ring_morph: 0.0,
+            morph_anim: None,
+            indicator_timer_token: 0,
+            snapshot_initialized: false,
         }
     }
 }
@@ -51,11 +87,16 @@ impl Default for EonHub {
 pub enum Message {
     Tick,
     SnapshotLoaded(TelemetrySnapshot),
+    RingHovered,
+    HideIndicators(u64),
+    AnimateTick(Instant),
     TogglePopup,
     ClosePopup,
     PopupClosed(window::Id),
     SelectTab(HubTab),
     CycleLayout,
+    WaylandConnection(Backend),
+    Wayland(wayland::Event),
     SetVolume(f32),
     ToggleMute,
     SetBrightness(f32),
@@ -68,7 +109,7 @@ pub enum Message {
 
 impl cosmic::Application for EonHub {
     type Executor = cosmic::executor::Default;
-    type Flags = ();
+    type Flags = Flags;
     type Message = Message;
 
     const APP_ID: &'static str = "org.eonos.AppletHub";
@@ -83,10 +124,11 @@ impl cosmic::Application for EonHub {
 
     fn init(
         core: cosmic::Core,
-        _flags: Self::Flags,
+        flags: Self::Flags,
     ) -> (Self, Task<cosmic::Action<Self::Message>>) {
         let app = Self {
             core,
+            wayland_connection: flags.wayland_connection,
             ..Default::default()
         };
         let layout_idx = app.layout_index;
@@ -101,7 +143,25 @@ impl cosmic::Application for EonHub {
     }
 
     fn subscription(&self) -> Subscription<Self::Message> {
-        cosmic::iced::time::every(Duration::from_secs(2)).map(|_| Message::Tick)
+        let mut subscriptions = vec![
+            cosmic::iced::time::every(Duration::from_secs(2)).map(|_| Message::Tick),
+        ];
+        if let Some(connection) = &self.wayland_connection {
+            subscriptions.push(wayland::subscription(connection.clone()).map(Message::Wayland));
+        } else {
+            subscriptions.push(event::listen_with(|evt, _, _| match evt {
+                cosmic::iced::Event::PlatformSpecific(PlatformSpecific::Wayland(
+                    WaylandEvent::Output(OutputEvent::Created(_), output),
+                )) => output.backend().upgrade().map(Message::WaylandConnection),
+                _ => None,
+            }));
+        }
+        if self.morph_anim.is_some() {
+            subscriptions.push(
+                cosmic::iced::time::every(Duration::from_millis(16)).map(Message::AnimateTick),
+            );
+        }
+        Subscription::batch(subscriptions)
     }
 
     fn update(&mut self, message: Self::Message) -> Task<cosmic::Action<Self::Message>> {
@@ -112,8 +172,31 @@ impl cosmic::Application for EonHub {
                     cosmic::action::app(Message::SnapshotLoaded(s))
                 });
             }
-            Message::SnapshotLoaded(snap) => {
+            Message::SnapshotLoaded(mut snap) => {
+                snap.layout_index = self.layout_index;
+                let reveal = should_reveal_indicators(&self.snapshot, &snap, self.snapshot_initialized);
                 self.snapshot = snap;
+                self.snapshot_initialized = true;
+                if reveal {
+                    return self.trigger_indicator_reveal();
+                }
+            }
+            Message::RingHovered => {
+                let idx = self.layout_index;
+                return Task::batch([
+                    self.trigger_indicator_reveal(),
+                    Task::perform(telemetry::collect_snapshot(idx), |s| {
+                        cosmic::action::app(Message::SnapshotLoaded(s))
+                    }),
+                ]);
+            }
+            Message::HideIndicators(token) => {
+                if self.indicator_timer_token == token {
+                    self.start_morph(0.0, Instant::now());
+                }
+            }
+            Message::AnimateTick(now) => {
+                self.step_morph(now);
             }
             Message::TogglePopup => {
                 return if let Some(id) = self.popup.take() {
@@ -150,10 +233,29 @@ impl cosmic::Application for EonHub {
                 self.active_tab = tab;
             }
             Message::CycleLayout => {
-                telemetry::switch_input_source();
-                let count = self.snapshot.layouts.len().max(1);
-                self.layout_index = (self.layout_index + 1) % count;
-                self.snapshot.layout_index = self.layout_index;
+                let next = (self.layout_index + 1) % self.snapshot.layouts.len().max(1);
+                if let Some(kl) = &self.keyboard_layout {
+                    kl.set_group(next as u32);
+                    if let Some(backend) = kl.backend().upgrade() {
+                        let _ = backend.flush();
+                    }
+                }
+                self.layout_index = next;
+                self.snapshot.layout_index = next;
+            }
+            Message::WaylandConnection(backend) => {
+                if self.wayland_connection.is_none() {
+                    self.wayland_connection = Some(Connection::from_backend(backend));
+                }
+            }
+            Message::Wayland(evt) => match evt {
+                wayland::Event::KeyboardLayout(kl) => {
+                    self.keyboard_layout = Some(kl);
+                }
+                wayland::Event::Group(group) => {
+                    self.layout_index = group;
+                    self.snapshot.layout_index = group;
+                }
             }
             Message::SetVolume(val) => {
                 self.snapshot.volume_pct = val.clamp(0.0, 1.0);
@@ -232,9 +334,20 @@ impl cosmic::Application for EonHub {
             .on_right_press(Message::ClosePopup);
             close_trigger.into()
         } else {
-            let side = if in_overflow { 34.0 } else { 44.0 };
+            let side = if in_overflow {
+                self.core
+                    .applet
+                    .suggested_bounds
+                    .as_ref()
+                    .map_or(37.0, |c| c.width.min(c.height).clamp(28.0, 48.0))
+            } else {
+                48.0
+            };
+            let btn_pad: u16 = if in_overflow { 0 } else { 2 };
             let ring_canvas = Canvas::new(TelemetryRing {
                 snapshot: self.snapshot.clone(),
+                morph: self.ring_morph,
+                on_hover: Message::RingHovered,
             })
             .width(Length::Fixed(side))
             .height(Length::Fixed(side));
@@ -242,10 +355,10 @@ impl cosmic::Application for EonHub {
             let labels = container(
                 column![
                     text(&self.snapshot.time_str)
-                        .size(if in_overflow { 9 } else { 10 })
+                        .size(if in_overflow { 10 } else { 11 })
                         .class(theme::Text::Color(Color::WHITE)),
                     text(self.snapshot.current_layout())
-                        .size(if in_overflow { 7 } else { 8 })
+                        .size(if in_overflow { 8 } else { 9 })
                         .class(theme::Text::Color(Color::from_rgba(0.84, 0.92, 0.94, 0.85))),
                 ]
                 .align_x(Alignment::Center)
@@ -259,7 +372,7 @@ impl cosmic::Application for EonHub {
             let ring_badge = stack([ring_canvas.into(), labels.into()]);
             let ring_btn = button::custom(ring_badge)
                 .on_press(Message::TogglePopup)
-                .padding(2)
+                .padding(btn_pad)
                 .class(theme::Button::AppletIcon);
             if in_overflow {
                 ring_btn.into()
@@ -557,17 +670,17 @@ fn circle_action_button<'a>(
     highlight_ring: bool,
     msg: Message,
 ) -> Element<'a, Message> {
-    let icon_w = icon::from_name(icon_name).symbolic(true).size(18);
+    let icon_w = icon::from_name(icon_name).symbolic(true).size(20);
     let badge = container(icon_w)
-        .width(Length::Fixed(38.0))
-        .height(Length::Fixed(38.0))
-        .center_x(Length::Fixed(38.0))
-        .center_y(Length::Fixed(38.0))
+        .width(Length::Fixed(42.0))
+        .height(Length::Fixed(42.0))
+        .center_x(Length::Fixed(42.0))
+        .center_y(Length::Fixed(42.0))
         .style(move |_| container::Style {
             background: Some(PANEL_BTN_BG.into()),
             icon_color: Some(if highlight_ring { CYAN } else { Color::WHITE }),
             border: Border {
-                radius: 19.0.into(),
+                radius: 21.0.into(),
                 width: if highlight_ring { 2.0 } else { 1.0 },
                 color: if highlight_ring {
                     CYAN
@@ -717,5 +830,213 @@ fn pill_button_class(active: bool) -> theme::Button {
         disabled: Box::new(move |_| mk_style(false, false)),
         hovered: Box::new(move |_, _| mk_style(true, false)),
         pressed: Box::new(move |_, _| mk_style(true, true)),
+    }
+}
+
+impl EonHub {
+    fn trigger_indicator_reveal(&mut self) -> Task<cosmic::Action<Message>> {
+        self.start_morph(1.0, Instant::now());
+        self.indicator_timer_token = self.indicator_timer_token.wrapping_add(1);
+        let token = self.indicator_timer_token;
+        Task::perform(
+            async move {
+                tokio::time::sleep(Duration::from_secs(INDICATOR_REVEAL_SECS)).await;
+                token
+            },
+            |t| cosmic::action::app(Message::HideIndicators(t)),
+        )
+    }
+
+    fn start_morph(&mut self, target: f32, now: Instant) {
+        let clamped_target = target.clamp(0.0, 1.0);
+        if let Some(anim) = self.morph_anim
+            && (anim.to - clamped_target).abs() < 0.001
+        {
+            return;
+        }
+        let dist = (clamped_target - self.ring_morph).abs();
+        if self.morph_anim.is_none() && dist < 0.001 {
+            return;
+        }
+        let base_ms = if clamped_target > self.ring_morph {
+            MORPH_OPEN_MS
+        } else {
+            MORPH_CLOSE_MS
+        };
+        let dur_ms = (base_ms * dist).max(80.0).round() as u64;
+        self.morph_anim = Some(MorphAnim {
+            from: self.ring_morph,
+            to: clamped_target,
+            started_at: now,
+            duration: Duration::from_millis(dur_ms),
+        });
+    }
+
+    fn step_morph(&mut self, now: Instant) {
+        let Some(anim) = self.morph_anim else {
+            return;
+        };
+        let total = anim.duration.as_secs_f32().max(0.001);
+        let raw = (now.saturating_duration_since(anim.started_at).as_secs_f32() / total)
+            .clamp(0.0, 1.0);
+        let eased = ease_in_out_cubic(raw);
+        self.ring_morph = anim.from + (anim.to - anim.from) * eased;
+        if raw >= 1.0 {
+            self.ring_morph = anim.to;
+            self.morph_anim = None;
+        }
+    }
+}
+
+fn ease_in_out_cubic(t: f32) -> f32 {
+    let x = t.clamp(0.0, 1.0);
+    if x < 0.5 {
+        4.0 * x * x * x
+    } else {
+        1.0 - (-2.0 * x + 2.0).powi(3) * 0.5
+    }
+}
+
+fn should_reveal_indicators(
+    prev: &TelemetrySnapshot,
+    next: &TelemetrySnapshot,
+    initialized: bool,
+) -> bool {
+    if !initialized {
+        return next.cam_active || next.mic_active;
+    }
+
+    let battery_threshold_crossed = !next.battery_charging
+        && match (prev.battery_pct, next.battery_pct) {
+            (Some(old), Some(cur)) => {
+                [50_u8, 25_u8].into_iter().any(|lvl| old > lvl && cur <= lvl)
+            }
+            _ => false,
+        };
+
+    let charging_changed =
+        prev.battery_pct.is_some() && next.battery_pct.is_some() && prev.battery_charging != next.battery_charging;
+    let media_activated = (!prev.cam_active && next.cam_active) || (!prev.mic_active && next.mic_active);
+    let bt_connection_changed = prev.bt_connected != next.bt_connected;
+    let net_connectivity_changed = (prev.net_kind == NetKind::Offline)
+        != (next.net_kind == NetKind::Offline)
+        || (prev.net_bars() >= 2 && matches!(next.net_kind, NetKind::Wifi(0..=1)));
+
+    battery_threshold_crossed
+        || charging_changed
+        || media_activated
+        || bt_connection_changed
+        || net_connectivity_changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn suppresses_non_privacy_diffs_on_initial_snapshot() {
+        let base = TelemetrySnapshot::default();
+        let first = TelemetrySnapshot {
+            battery_pct: Some(50),
+            wifi_enabled: true,
+            net_kind: NetKind::Wifi(3),
+            bt_connected: true,
+            ..TelemetrySnapshot::default()
+        };
+        assert!(!should_reveal_indicators(&base, &first, false));
+
+        let with_mic = TelemetrySnapshot {
+            mic_active: true,
+            ..first
+        };
+        assert!(should_reveal_indicators(&base, &with_mic, false));
+    }
+
+    #[test]
+    fn triggers_on_50_and_25_discharge_and_media_activation() {
+        let s51 = TelemetrySnapshot {
+            battery_pct: Some(51),
+            net_kind: NetKind::Wifi(4),
+            ..TelemetrySnapshot::default()
+        };
+        let s50 = TelemetrySnapshot {
+            battery_pct: Some(50),
+            ..s51.clone()
+        };
+        let s49 = TelemetrySnapshot {
+            battery_pct: Some(49),
+            ..s50.clone()
+        };
+        let s26 = TelemetrySnapshot {
+            battery_pct: Some(26),
+            ..s49.clone()
+        };
+        let s25 = TelemetrySnapshot {
+            battery_pct: Some(25),
+            ..s26.clone()
+        };
+
+        assert!(should_reveal_indicators(&s51, &s50, true));
+        assert!(!should_reveal_indicators(&s50, &s49, true));
+        assert!(should_reveal_indicators(&s26, &s25, true));
+
+        // Signal bar jitter (4 -> 3) must not trigger, while sharp signal drop (<=1 bar) or offline must.
+        let bar_jitter = TelemetrySnapshot {
+            net_kind: NetKind::Wifi(3),
+            ..s25.clone()
+        };
+        assert!(!should_reveal_indicators(&s25, &bar_jitter, true));
+
+        let weak_signal = TelemetrySnapshot {
+            net_kind: NetKind::Wifi(1),
+            ..bar_jitter.clone()
+        };
+        assert!(should_reveal_indicators(&bar_jitter, &weak_signal, true));
+
+        let offline = TelemetrySnapshot {
+            net_kind: NetKind::Offline,
+            ..weak_signal.clone()
+        };
+        assert!(should_reveal_indicators(&weak_signal, &offline, true));
+
+        let cam_on = TelemetrySnapshot {
+            cam_active: true,
+            ..s25.clone()
+        };
+        assert!(should_reveal_indicators(&s25, &cam_on, true));
+        assert!(!should_reveal_indicators(&cam_on, &s25, true));
+    }
+
+    #[test]
+    fn eases_and_reverses_morph_animation_cleanly() {
+        assert!((ease_in_out_cubic(0.0) - 0.0).abs() < 1e-6);
+        assert!((ease_in_out_cubic(0.5) - 0.5).abs() < 1e-6);
+        assert!((ease_in_out_cubic(1.0) - 1.0).abs() < 1e-6);
+        assert!(ease_in_out_cubic(0.25) < ease_in_out_cubic(0.75));
+
+        let mut hub = EonHub::default();
+        assert_eq!(hub.ring_morph, 0.0);
+        assert!(hub.morph_anim.is_none());
+
+        let t0 = Instant::now();
+        hub.start_morph(1.0, t0);
+        assert!(hub.morph_anim.is_some());
+
+        // Advance halfway through open animation.
+        let t_mid = t0 + Duration::from_millis(190);
+        hub.step_morph(t_mid);
+        assert!(hub.ring_morph > 0.05 && hub.ring_morph < 0.95);
+        assert!(hub.morph_anim.is_some());
+
+        // Redundant same-target start must not reset current progress.
+        hub.start_morph(1.0, t_mid);
+        let prev = hub.ring_morph;
+
+        // Reversing mid-flight must start cleanly from current progress and finish at 0.0.
+        hub.start_morph(0.0, t_mid);
+        assert!((hub.ring_morph - prev).abs() < 1e-6);
+        hub.step_morph(t_mid + Duration::from_millis(600));
+        assert_eq!(hub.ring_morph, 0.0);
+        assert!(hub.morph_anim.is_none());
     }
 }
