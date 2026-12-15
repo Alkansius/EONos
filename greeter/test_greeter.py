@@ -248,6 +248,159 @@ class DiscoveryAndAssetsTests(unittest.TestCase):
         snapshot = greeter.Gtk.Snapshot()
         avatar.do_snapshot(snapshot)
 
+    def test_strip_preload_lib(self) -> None:
+        self.assertEqual(
+            greeter.strip_preload_lib("/usr/lib/liblayer-shell-preload.so"),
+            "",
+        )
+        self.assertEqual(
+            greeter.strip_preload_lib(
+                "/usr/lib/liblayer-shell-preload.so:/usr/lib/other.so /tmp/libx.so"
+            ),
+            "/usr/lib/other.so:/tmp/libx.so",
+        )
+
+    def test_discover_current_user_by_uid(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            passwd = Path(tmp) / "passwd"
+            passwd.write_text(
+                "root:x:0:0:root:/root:/bin/sh\n"
+                "andrii:x:1000:1000:Andrii User,,,:/home/andrii:/bin/bash\n"
+                "guest:x:1001:1001:Guest:/home/guest:/bin/sh\n",
+                encoding="utf-8",
+            )
+            found = greeter.discover_current_user(str(passwd), uid=1000)
+            self.assertEqual(found.username, "andrii")
+            self.assertEqual(found.display_name, "Andrii User")
+            self.assertEqual(found.home_dir, "/home/andrii")
+
+    def test_resolve_wallpaper_prefers_cosmic_background_config(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            wp = root / "custom-wall.png"
+            wp.write_bytes(b"png")
+            cfg = root / "all"
+            cfg.write_text(
+                f'(\n  output: "all",\n  source: Path("{wp}"),\n)\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(greeter.resolve_wallpaper_path(cosmic_bg_config=cfg), wp)
+
+    def test_pam_conv_callback_allocates_and_copies_secret(self) -> None:
+        import ctypes
+
+        libc = greeter._default_libc()
+        cb = greeter._build_pam_conv_callback("s3cr3t!", libc_handle=libc)
+
+        msg0 = greeter._PamMessage(msg_style=greeter.PAM_PROMPT_ECHO_OFF, msg=b"Password: ")
+        msg1 = greeter._PamMessage(msg_style=greeter.PAM_TEXT_INFO, msg=b"Info")
+        msg_arr = (ctypes.POINTER(greeter._PamMessage) * 2)(
+            ctypes.pointer(msg0), ctypes.pointer(msg1)
+        )
+        msg_ptr = ctypes.cast(msg_arr, ctypes.POINTER(ctypes.POINTER(greeter._PamMessage)))
+        resp_out = ctypes.c_void_p()
+
+        rc = cb(2, msg_ptr, ctypes.byref(resp_out), None)
+        self.assertEqual(rc, greeter.PAM_SUCCESS)
+        self.assertTrue(resp_out.value)
+
+        responses = ctypes.cast(resp_out.value, ctypes.POINTER(greeter._PamResponse))
+        try:
+            self.assertTrue(responses[0].resp)
+            secret = ctypes.cast(responses[0].resp, ctypes.c_char_p).value
+            self.assertEqual(secret, b"s3cr3t!")
+            self.assertFalse(responses[1].resp)
+        finally:
+            if responses[0].resp:
+                libc.free(responses[0].resp)
+            libc.free(resp_out.value)
+
+    def test_pam_authenticator_success_and_failures(self) -> None:
+        import ctypes
+
+        class FakeLibPam:
+            def __init__(self, auth_rc: int, acct_rc: int = 0) -> None:
+                self.auth_rc = auth_rc
+                self.acct_rc = acct_rc
+                self.ended: list[int] = []
+                self.seen_password = b""
+
+            def pam_start(self, service, user, conv_ptr, pamh_ptr):
+                conv = ctypes.cast(conv_ptr, ctypes.POINTER(greeter._PamConv)).contents
+                msg = greeter._PamMessage(msg_style=greeter.PAM_PROMPT_ECHO_OFF, msg=b"Password:")
+                msg_arr = (ctypes.POINTER(greeter._PamMessage) * 1)(ctypes.pointer(msg))
+                msg_pp = ctypes.cast(msg_arr, ctypes.POINTER(ctypes.POINTER(greeter._PamMessage)))
+                resp_out = ctypes.c_void_p()
+                rc = conv.conv(1, msg_pp, ctypes.byref(resp_out), None)
+                if rc == greeter.PAM_SUCCESS and resp_out.value:
+                    libc = greeter._default_libc()
+                    resps = ctypes.cast(resp_out.value, ctypes.POINTER(greeter._PamResponse))
+                    self.seen_password = ctypes.cast(resps[0].resp, ctypes.c_char_p).value or b""
+                    libc.free(resps[0].resp)
+                    libc.free(resp_out.value)
+                ctypes.cast(pamh_ptr, ctypes.POINTER(ctypes.c_void_p))[0] = ctypes.c_void_p(0x1234)
+                return greeter.PAM_SUCCESS
+
+            def pam_authenticate(self, _pamh, _flags):
+                return self.auth_rc
+
+            def pam_acct_mgmt(self, _pamh, _flags):
+                return self.acct_rc
+
+            def pam_strerror(self, _pamh, code):
+                return f"PAM error {code}".encode("utf-8")
+
+            def pam_end(self, _pamh, status):
+                self.ended.append(status)
+                return greeter.PAM_SUCCESS
+
+        ok_pam = FakeLibPam(auth_rc=0, acct_rc=0)
+        greeter.PamAuthenticator("cosmic-greeter", libpam=ok_pam).authenticate("eon", "pass123")
+        self.assertEqual(ok_pam.seen_password, b"pass123")
+        self.assertEqual(ok_pam.ended, [0])
+
+        bad_pam = FakeLibPam(auth_rc=7)
+        with self.assertRaises(greeter.PamAuthError):
+            greeter.PamAuthenticator("cosmic-greeter", libpam=bad_pam).authenticate("eon", "wrong")
+        self.assertEqual(bad_pam.ended, [7])
+
+        exp_pam = FakeLibPam(auth_rc=0, acct_rc=13)
+        with self.assertRaises(greeter.PamAuthError):
+            greeter.PamAuthenticator("cosmic-greeter", libpam=exp_pam).authenticate("eon", "pass123")
+        self.assertEqual(exp_pam.ended, [13])
+
+    def test_lock_mode_window_uses_auth_fn_and_cleans_clock_timer(self) -> None:
+        app = greeter.Gtk.Application(flags=greeter.Gio.ApplicationFlags.NON_UNIQUE)
+        calls: list[tuple[str, str]] = []
+        unlocked = []
+        clock_after_destroy = []
+
+        def on_activate(gtk_app) -> None:
+            win = greeter.EonGreeterWindow(
+                gtk_app,
+                lock_mode=True,
+                users=[greeter.UserEntry("eon", "Eon", "/home/eon")],
+                auth_fn=lambda u, p: calls.append((u, p)),
+                on_unlocked=lambda: unlocked.append(True),
+            )
+            self.assertFalse(win._prev_user_btn.get_visible())
+            self.assertIsNotNone(win._clock_source_id)
+            win._on_submit()
+            ctx = greeter.GLib.MainContext.default()
+            deadline = greeter.GLib.get_monotonic_time() + 500_000
+            while not unlocked and greeter.GLib.get_monotonic_time() < deadline:
+                ctx.iteration(False)
+            win.destroy()
+            win.run_dispose()
+            clock_after_destroy.append(win._clock_source_id)
+            gtk_app.quit()
+
+        app.connect("activate", on_activate)
+        app.run([])
+        self.assertEqual(calls, [("eon", "")])
+        self.assertEqual(unlocked, [True])
+        self.assertEqual(clock_after_destroy, [None])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -434,6 +434,38 @@ fi
 exec /usr/bin/cosmic-comp cosmic-greeter >/dev/null 2>&1
 EOF_GREETER_START
         chmod 0755 /usr/libexec/eon-cosmic-greeter-start
+
+        mkdir -p /usr/libexec/eon-shims
+        cat > /usr/libexec/eon-shims/cosmic-greeter <<'EOF_LOCK_SHIM'
+#!/bin/sh
+# Eon OS session locker shim for cosmic-session: launches custom GTK4 eon-greeter
+# with Gtk4SessionLock preload, falling back cleanly to upstream cosmic-greeter.
+if [ -n "${GREETD_SOCK:-}" ] && [ -x /usr/libexec/eon-greeter ]; then
+    exec /usr/libexec/eon-greeter "$@"
+fi
+if [ -x /usr/libexec/eon-greeter ] \
+   && [ -r /usr/lib/liblayer-shell-preload.so ] \
+   && [ -r /usr/lib/girepository-1.0/Gtk4SessionLock-1.0.typelib ]; then
+    export GDK_BACKEND=wayland
+    export GTK_THEME="Adwaita:dark"
+    export LD_PRELOAD="/usr/lib/liblayer-shell-preload.so${LD_PRELOAD:+:$LD_PRELOAD}"
+    exec /usr/libexec/eon-greeter --locker "$@"
+fi
+exec /usr/bin/cosmic-greeter "$@"
+EOF_LOCK_SHIM
+        chmod 0755 /usr/libexec/eon-shims/cosmic-greeter
+
+        if [ -f /usr/libexec/eon-start-cosmic ] && ! grep -q '/usr/libexec/eon-shims' /usr/libexec/eon-start-cosmic; then
+            awk '
+                /exec \/usr\/bin\/start-cosmic/ {
+                    print "if [ -d /usr/libexec/eon-shims ]; then"
+                    print "    export PATH=\"/usr/libexec/eon-shims:${PATH}\""
+                    print "fi"
+                }
+                { print }
+            ' /usr/libexec/eon-start-cosmic > "${WORK_DIR}/eon-start-cosmic-shim"
+            install -m 0755 "${WORK_DIR}/eon-start-cosmic-shim" /usr/libexec/eon-start-cosmic
+        fi
     fi
 
     if [ -d "${src}/wallpapers" ]; then
@@ -472,7 +504,7 @@ EOF_GREETER_START
 
     # Sync hardware support packages, udev backlight/hwdb rules, and OpenRC coldplug/NM ordering.
     missing_hw=""
-    for hw_pkg in accountsservice brightnessctl brightnessctl-udev cage eudev-hwids hwdata iw libinput libinput-udev networkmanager-cli networkmanager-tui pciutils usbutils; do
+    for hw_pkg in accountsservice brightnessctl brightnessctl-udev cage gtk4-layer-shell eudev-hwids hwdata iw libinput libinput-udev networkmanager-cli networkmanager-tui pciutils usbutils; do
         apk info -e "$hw_pkg" >/dev/null 2>&1 || missing_hw="${missing_hw} ${hw_pkg}"
     done
     if [ -n "$missing_hw" ]; then

@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""Eon OS Custom Wayland Login Greeter (GTK4 + greetd IPC)."""
+"""Eon OS Custom Wayland Login Greeter & Session Locker (GTK4 + greetd/PAM)."""
 
 from __future__ import annotations
 
+import ctypes
 import datetime
 import json
 import os
+import pwd
+import re
+import signal
 import socket
 import struct
 import subprocess
@@ -18,12 +22,16 @@ from typing import Callable
 import gi
 
 gi.require_version("Gdk", "4.0")
+gi.require_version("Gio", "2.0")
 gi.require_version("Graphene", "1.0")
 gi.require_version("Gsk", "4.0")
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gdk, GLib, Graphene, Gsk, Gtk  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Graphene, Gsk, Gtk  # noqa: E402
 
 APP_ID = "org.eonos.Greeter"
+LOCKER_APP_ID = "org.eonos.Locker"
+LAYER_SHELL_PRELOAD = "/usr/lib/liblayer-shell-preload.so"
+UPSTREAM_COSMIC_GREETER = "/usr/bin/cosmic-greeter"
 DEFAULT_SESSION_CMD = ["/usr/libexec/eon-start-cosmic"]
 DEFAULT_SESSION_ENV = [
     "XDG_SESSION_TYPE=wayland",
@@ -65,6 +73,184 @@ class UserEntry:
 
 class GreetdError(Exception):
     """Error returned by greetd IPC or socket communication."""
+
+
+class PamAuthError(Exception):
+    """Error returned by PAM authentication or account validation."""
+
+
+PAM_SUCCESS = 0
+PAM_PROMPT_ECHO_OFF = 1
+PAM_PROMPT_ECHO_ON = 2
+PAM_ERROR_MSG = 3
+PAM_TEXT_INFO = 4
+PAM_CONV_ERR = 19
+
+
+class _PamMessage(ctypes.Structure):
+    _fields_ = [("msg_style", ctypes.c_int), ("msg", ctypes.c_char_p)]
+
+
+class _PamResponse(ctypes.Structure):
+    _fields_ = [("resp", ctypes.c_void_p), ("resp_retcode", ctypes.c_int)]
+
+
+_PamConvFunc = ctypes.CFUNCTYPE(
+    ctypes.c_int,
+    ctypes.c_int,
+    ctypes.POINTER(ctypes.POINTER(_PamMessage)),
+    ctypes.POINTER(ctypes.c_void_p),
+    ctypes.c_void_p,
+)
+
+
+class _PamConv(ctypes.Structure):
+    _fields_ = [("conv", _PamConvFunc), ("appdata_ptr", ctypes.c_void_p)]
+
+
+def _default_libc():
+    libc = ctypes.CDLL(None)
+    libc.calloc.argtypes = [ctypes.c_size_t, ctypes.c_size_t]
+    libc.calloc.restype = ctypes.c_void_p
+    libc.strdup.argtypes = [ctypes.c_char_p]
+    libc.strdup.restype = ctypes.c_void_p
+    libc.free.argtypes = [ctypes.c_void_p]
+    libc.free.restype = None
+    return libc
+
+
+def _build_pam_conv_callback(password: str, libc_handle=None) -> _PamConvFunc:
+    """Build a C-ABI PAM conversation callback using C heap allocation (freeable by PAM)."""
+    libc = libc_handle if libc_handle is not None else _default_libc()
+    secret_bytes = password.encode("utf-8")
+
+    @_PamConvFunc
+    def _conv(
+        num_msg: int,
+        msg_ptr: ctypes.POINTER(ctypes.POINTER(_PamMessage)),
+        resp_ptr: ctypes.POINTER(ctypes.c_void_p),
+        _appdata: ctypes.c_void_p,
+    ) -> int:
+        if num_msg <= 0 or not msg_ptr or not resp_ptr:
+            return PAM_CONV_ERR
+
+        raw = libc.calloc(num_msg, ctypes.sizeof(_PamResponse))
+        if not raw:
+            return PAM_CONV_ERR
+
+        responses = ctypes.cast(raw, ctypes.POINTER(_PamResponse))
+        allocated_ptrs: list[int] = []
+        for idx in range(num_msg):
+            style = msg_ptr[idx].contents.msg_style
+            if style in (PAM_PROMPT_ECHO_OFF, PAM_PROMPT_ECHO_ON):
+                dup = libc.strdup(secret_bytes)
+                if not dup:
+                    for ptr in allocated_ptrs:
+                        libc.free(ptr)
+                    libc.free(raw)
+                    return PAM_CONV_ERR
+                allocated_ptrs.append(dup)
+                responses[idx].resp = dup
+            elif style in (PAM_ERROR_MSG, PAM_TEXT_INFO):
+                responses[idx].resp = None
+            else:
+                for ptr in allocated_ptrs:
+                    libc.free(ptr)
+                libc.free(raw)
+                return PAM_CONV_ERR
+            responses[idx].resp_retcode = 0
+
+        resp_ptr[0] = raw
+        return PAM_SUCCESS
+
+    return _conv
+
+
+class PamAuthenticator:
+    """In-session password verifier backed by libpam.so.0."""
+
+    def __init__(
+        self,
+        service_name: str | None = None,
+        libpam=None,
+        libc=None,
+    ) -> None:
+        if service_name is None:
+            service_name = (
+                "cosmic-greeter"
+                if Path("/etc/pam.d/cosmic-greeter").is_file()
+                else "login"
+            )
+        self.service_name = service_name
+        self._libpam = libpam
+        self._libc = libc
+
+    def _ensure_pam(self):
+        if self._libpam is None:
+            lib = ctypes.CDLL("libpam.so.0")
+            lib.pam_start.argtypes = [
+                ctypes.c_char_p,
+                ctypes.c_char_p,
+                ctypes.POINTER(_PamConv),
+                ctypes.POINTER(ctypes.c_void_p),
+            ]
+            lib.pam_start.restype = ctypes.c_int
+            lib.pam_authenticate.argtypes = [ctypes.c_void_p, ctypes.c_int]
+            lib.pam_authenticate.restype = ctypes.c_int
+            lib.pam_acct_mgmt.argtypes = [ctypes.c_void_p, ctypes.c_int]
+            lib.pam_acct_mgmt.restype = ctypes.c_int
+            lib.pam_end.argtypes = [ctypes.c_void_p, ctypes.c_int]
+            lib.pam_end.restype = ctypes.c_int
+            lib.pam_strerror.argtypes = [ctypes.c_void_p, ctypes.c_int]
+            lib.pam_strerror.restype = ctypes.c_char_p
+            self._libpam = lib
+        return self._libpam
+
+    def authenticate(self, username: str, password: str) -> None:
+        lib = self._ensure_pam()
+        conv_cb = _build_pam_conv_callback(password, libc_handle=self._libc)
+        conv_struct = _PamConv(conv=conv_cb, appdata_ptr=None)
+        pamh = ctypes.c_void_p()
+
+        status = lib.pam_start(
+            self.service_name.encode("utf-8"),
+            username.encode("utf-8"),
+            ctypes.byref(conv_struct),
+            ctypes.byref(pamh),
+        )
+        if status != PAM_SUCCESS or not pamh.value:
+            msg = self._format_error(lib, pamh, status, "PAM initialization failed")
+            if pamh.value:
+                lib.pam_end(pamh, status)
+            raise PamAuthError(msg)
+
+        try:
+            status = lib.pam_authenticate(pamh, 0)
+            if status != PAM_SUCCESS:
+                raise PamAuthError(
+                    self._format_error(lib, pamh, status, "Authentication failure")
+                )
+            status = lib.pam_acct_mgmt(pamh, 0)
+            if status != PAM_SUCCESS:
+                raise PamAuthError(
+                    self._format_error(lib, pamh, status, "Account validation failed")
+                )
+        finally:
+            lib.pam_end(pamh, status)
+
+    @staticmethod
+    def _format_error(lib, pamh: ctypes.c_void_p, status: int, fallback: str) -> str:
+        try:
+            raw = lib.pam_strerror(pamh, status)
+            if isinstance(raw, bytes):
+                text = raw.decode("utf-8", "replace").strip()
+                if text:
+                    return text
+            elif isinstance(raw, str) and raw.strip():
+                return raw.strip()
+        except Exception:
+            pass
+        return fallback
 
 
 class GreetdClient:
@@ -225,11 +411,57 @@ def discover_users(passwd_path: str = "/etc/passwd") -> list[UserEntry]:
     return users
 
 
+def discover_current_user(
+    passwd_path: str = "/etc/passwd", uid: int | None = None
+) -> UserEntry:
+    """Resolve the active user matching UID for lock-screen unlocking."""
+    target_uid = os.getuid() if uid is None else uid
+    try:
+        raw = Path(passwd_path).read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        raw = ""
+
+    for line in raw.splitlines():
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(":")
+        if len(parts) < 7:
+            continue
+        name, _, uid_str, _, gecos, home_dir, _shell = parts[:7]
+        try:
+            parsed_uid = int(uid_str)
+        except ValueError:
+            continue
+        if parsed_uid == target_uid:
+            display_name = gecos.split(",", 1)[0].strip() or name.capitalize()
+            return UserEntry(username=name, display_name=display_name, home_dir=home_dir)
+
+    try:
+        pw = pwd.getpwuid(target_uid)
+        display_name = pw.pw_gecos.split(",", 1)[0].strip() or pw.pw_name.capitalize()
+        return UserEntry(username=pw.pw_name, display_name=display_name, home_dir=pw.pw_dir)
+    except KeyError:
+        pass
+
+    env_user = os.environ.get("USER") or "eon"
+    home_dir = os.environ.get("HOME") or f"/home/{env_user}"
+    return UserEntry(username=env_user, display_name=env_user.capitalize(), home_dir=home_dir)
+
+
+def strip_preload_lib(
+    preload: str, target_basename: str = "liblayer-shell-preload.so"
+) -> str:
+    """Remove a preloaded library basename from LD_PRELOAD cleanly."""
+    if not preload:
+        return ""
+    tokens = [tok for part in preload.split(":") for tok in part.split() if tok]
+    kept = [tok for tok in tokens if os.path.basename(tok) != target_basename]
+    return ":".join(kept)
+
+
 def query_accounts_service_icon(username: str) -> str | None:
     """Query AccountsService over system D-Bus for user IconFile if available."""
     try:
-        from gi.repository import Gio  # type: ignore
-
         bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
         res = bus.call_sync(
             "org.freedesktop.Accounts",
@@ -298,7 +530,23 @@ def resolve_style_path() -> Path | None:
     return None
 
 
-def resolve_wallpaper_path() -> Path | None:
+def resolve_wallpaper_path(cosmic_bg_config: Path | None = None) -> Path | None:
+    bg_cfg = (
+        cosmic_bg_config
+        if cosmic_bg_config is not None
+        else Path.home() / ".config/cosmic/com.system76.CosmicBackground/v1/all"
+    )
+    try:
+        if bg_cfg.is_file():
+            raw = bg_cfg.read_text(encoding="utf-8", errors="ignore")
+            match = re.search(r'Path\(\s*"([^"]+)"\s*\)', raw)
+            if match:
+                configured = Path(match.group(1))
+                if configured.is_file() and os.access(configured, os.R_OK):
+                    return configured
+    except OSError:
+        pass
+
     repo_root = Path(__file__).resolve().parent.parent
     direct_candidates = [
         Path("/usr/share/backgrounds/eon/1.png"),
@@ -329,14 +577,26 @@ def make_svg_texture(svg_bytes: bytes) -> Gdk.Texture | None:
         return None
 
 
+def _clean_spawn_env() -> dict[str, str]:
+    env = dict(os.environ)
+    cleaned = strip_preload_lib(env.get("LD_PRELOAD", ""))
+    if cleaned:
+        env["LD_PRELOAD"] = cleaned
+    else:
+        env.pop("LD_PRELOAD", None)
+    return env
+
+
 def run_power_action(action: str) -> None:
     """Trigger system poweroff/reboot/suspend via elogind (loginctl or D-Bus)."""
     if action not in ("poweroff", "reboot", "suspend"):
         return
 
+    env = _clean_spawn_env()
     try:
         subprocess.Popen(
             ["loginctl", action],
+            env=env,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -361,6 +621,7 @@ def run_power_action(action: str) -> None:
                 f"org.freedesktop.login1.Manager.{method_map[action]}",
                 "boolean:true",
             ],
+            env=env,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -483,22 +744,41 @@ class CircularAvatar(Gtk.Widget):
 class EonGreeterWindow(Gtk.ApplicationWindow):
     """Main greeter window matching the Eon OS lock/login screen design."""
 
-    def __init__(self, app: Gtk.Application, preview: bool = False) -> None:
+    def __init__(
+        self,
+        app: Gtk.Application,
+        preview: bool = False,
+        *,
+        lock_mode: bool = False,
+        users: list[UserEntry] | None = None,
+        auth_fn: Callable[[str, str], None] | None = None,
+        on_unlocked: Callable[[], None] | None = None,
+    ) -> None:
         super().__init__(application=app, title="Eon OS Greeter")
         self.add_css_class("eon-greeter-window")
         self.set_decorated(False)
 
         self._preview = preview
-        self._sock_path = os.environ.get("GREETD_SOCK", "")
+        self._lock_mode = lock_mode
+        self._sock_path = "" if lock_mode else os.environ.get("GREETD_SOCK", "")
+        self._auth_fn = auth_fn
+        self._on_unlocked = on_unlocked
         self._is_uk = is_ukrainian_locale()
-        self._users = discover_users()
+        self._users = (
+            list(users)
+            if users
+            else ([discover_current_user()] if lock_mode else discover_users())
+        )
         self._user_idx = 0
         self._authenticating = False
+        self._destroyed = False
+        self._clock_source_id: int | None = None
 
-        if preview and not self._sock_path:
-            self.set_default_size(1280, 720)
-        else:
-            self.fullscreen()
+        if not lock_mode:
+            if preview and not self._sock_path:
+                self.set_default_size(1280, 720)
+            else:
+                self.fullscreen()
 
         root_overlay = Gtk.Overlay()
         self.set_child(root_overlay)
@@ -647,10 +927,43 @@ class EonGreeterWindow(Gtk.ApplicationWindow):
         self._fallback_avatar_tex = make_svg_texture(AVATAR_FALLBACK_SVG)
         self._apply_current_user()
         self._update_clock()
-        GLib.timeout_add_seconds(1, self._update_clock)
+        self._clock_source_id = GLib.timeout_add_seconds(1, self._update_clock)
+
+        key_ctrl = Gtk.EventControllerKey()
+        key_ctrl.connect("key-pressed", self._on_key_pressed)
+        self.add_controller(key_ctrl)
+
         self.connect("map", lambda *_: self._password_entry.grab_focus())
+        self.connect("notify::is-active", self._on_active_changed)
+        self.connect("destroy", self._on_window_destroy)
+
+    def _on_window_destroy(self, *_args: object) -> None:
+        self._destroyed = True
+        if self._clock_source_id is not None:
+            GLib.source_remove(self._clock_source_id)
+            self._clock_source_id = None
+
+    def _on_active_changed(self, *_args: object) -> None:
+        if self.is_active() and not self._destroyed:
+            self._password_entry.grab_focus()
+
+    def _on_key_pressed(
+        self,
+        _ctrl: Gtk.EventControllerKey,
+        keyval: int,
+        _keycode: int,
+        _state: Gdk.ModifierType,
+    ) -> bool:
+        if keyval == Gdk.KEY_Escape:
+            self._password_entry.set_text("")
+            self._clear_error()
+            return True
+        return False
 
     def _update_clock(self) -> bool:
+        if self._destroyed:
+            self._clock_source_id = None
+            return GLib.SOURCE_REMOVE
         now = datetime.datetime.now()
         self._time_label.set_text(now.strftime("%H:%M"))
         self._date_label.set_text(now.strftime("%d.%m.%Y"))
@@ -695,15 +1008,25 @@ class EonGreeterWindow(Gtk.ApplicationWindow):
 
     def _on_power_clicked(self, _btn: Gtk.Button, popover: Gtk.Popover, action: str) -> None:
         popover.popdown()
-        if self._preview and not self._sock_path:
+        if self._preview and not self._sock_path and not self._lock_mode:
             return
         run_power_action(action)
 
     def _on_submit(self, *_args: object) -> None:
-        if self._authenticating:
+        if self._authenticating or self._destroyed:
             return
         password = self._password_entry.get_text()
         user = self._users[self._user_idx]
+
+        if self._auth_fn is not None:
+            self._clear_error()
+            self._set_busy(True)
+            threading.Thread(
+                target=self._auth_worker,
+                args=(None, user.username, password),
+                daemon=True,
+            ).start()
+            return
 
         if not self._sock_path:
             if self._preview:
@@ -725,12 +1048,24 @@ class EonGreeterWindow(Gtk.ApplicationWindow):
         ).start()
 
     def _on_preview_done(self) -> bool:
+        if self._destroyed:
+            return GLib.SOURCE_REMOVE
         self._set_busy(False)
         self._password_entry.set_text("")
         self.close()
         return GLib.SOURCE_REMOVE
 
-    def _auth_worker(self, sock_path: str, username: str, password: str) -> None:
+    def _auth_worker(self, sock_path: str | None, username: str, password: str) -> None:
+        if self._auth_fn is not None:
+            try:
+                self._auth_fn(username, password)
+            except Exception as exc:
+                GLib.idle_add(self._on_auth_failed, str(exc))
+                return
+            GLib.idle_add(self._on_auth_succeeded)
+            return
+
+        assert sock_path is not None
         client = GreetdClient(sock_path)
         try:
             client.authenticate_and_start(username, password)
@@ -740,6 +1075,11 @@ class EonGreeterWindow(Gtk.ApplicationWindow):
         GLib.idle_add(self._on_auth_succeeded)
 
     def _on_auth_succeeded(self) -> bool:
+        if self._destroyed:
+            return GLib.SOURCE_REMOVE
+        if self._on_unlocked is not None:
+            self._on_unlocked()
+            return GLib.SOURCE_REMOVE
         app = self.get_application()
         if app is not None:
             app.quit()
@@ -748,8 +1088,14 @@ class EonGreeterWindow(Gtk.ApplicationWindow):
         return GLib.SOURCE_REMOVE
 
     def _on_auth_failed(self, detail: str) -> bool:
+        if self._destroyed:
+            return GLib.SOURCE_REMOVE
         self._set_busy(False)
-        msg = "Невірний пароль" if self._is_uk and "Authentication" in detail else detail
+        msg = (
+            "Невірний пароль"
+            if self._is_uk and ("Authentication" in detail or "authentication" in detail)
+            else detail
+        )
         self._show_error(msg)
         self._password_entry.set_text("")
         self._password_entry.grab_focus()
@@ -761,37 +1107,418 @@ class EonGreeterWindow(Gtk.ApplicationWindow):
         self._error_label.set_visible(True)
 
 
-class EonGreeterApp(Gtk.Application):
-    """GTK4 application wrapper for eon-greeter."""
+def _apply_css(display: Gdk.Display | None) -> None:
+    if display is None:
+        return
+    style_path = resolve_style_path()
+    if style_path is None:
+        return
+    provider = Gtk.CssProvider()
+    provider.load_from_path(str(style_path))
+    Gtk.StyleContext.add_provider_for_display(
+        display,
+        provider,
+        Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+    )
 
-    def __init__(self, preview: bool = False) -> None:
+
+def _connect_unix_signal(signum: int, callback: Callable[[], bool]) -> int | None:
+    try:
+        gi.require_version("GLibUnix", "2.0")
+        from gi.repository import GLibUnix  # type: ignore
+
+        return GLibUnix.signal_add(GLib.PRIORITY_DEFAULT, signum, lambda *_: callback())
+    except Exception:
+        unix_add = getattr(GLib, "unix_signal_add", None)
+        if unix_add is not None:
+            return unix_add(GLib.PRIORITY_DEFAULT, signum, lambda *_: callback())
+    return None
+
+
+def load_session_lock_module():
+    """Load Gtk4SessionLock GI bindings if installed."""
+    try:
+        gi.require_version("Gtk4SessionLock", "1.0")
+        from gi.repository import Gtk4SessionLock  # type: ignore
+
+        return Gtk4SessionLock
+    except (ValueError, ImportError):
+        return None
+
+
+class LogindSessionMonitor:
+    """Subscribe to elogind Lock/Unlock and PrepareForSleep D-Bus signals."""
+
+    def __init__(
+        self,
+        on_lock: Callable[[bool], None],
+        on_unlock: Callable[[], None],
+        on_wake: Callable[[], None],
+    ) -> None:
+        self._on_lock = on_lock
+        self._on_unlock = on_unlock
+        self._on_wake = on_wake
+        self._bus: Gio.DBusConnection | None = None
+        self._sub_ids: list[int] = []
+        self._sleep_fd: int | None = None
+        self._setup()
+
+    def _resolve_session_path(self, bus: Gio.DBusConnection) -> str | None:
+        pid = os.getpid()
+        for method, args in (
+            ("GetSessionByPID", GLib.Variant("(u)", (pid,))),
+            (
+                "GetSession",
+                GLib.Variant("(s)", (os.environ.get("XDG_SESSION_ID", ""),)),
+            ),
+        ):
+            if method == "GetSession" and not os.environ.get("XDG_SESSION_ID"):
+                continue
+            try:
+                res = bus.call_sync(
+                    "org.freedesktop.login1",
+                    "/org/freedesktop/login1",
+                    "org.freedesktop.login1.Manager",
+                    method,
+                    args,
+                    GLib.VariantType("(o)"),
+                    Gio.DBusCallFlags.NONE,
+                    1500,
+                    None,
+                )
+                return res.unpack()[0]
+            except Exception:
+                continue
+
+        try:
+            uid = os.getuid()
+            res = bus.call_sync(
+                "org.freedesktop.login1",
+                "/org/freedesktop/login1",
+                "org.freedesktop.login1.Manager",
+                "ListSessions",
+                None,
+                GLib.VariantType("(a(susso))"),
+                Gio.DBusCallFlags.NONE,
+                1500,
+                None,
+            )
+            for _sid, s_uid, _user, _seat, obj_path in res.unpack()[0]:
+                if s_uid == uid:
+                    return obj_path
+        except Exception:
+            pass
+        return None
+
+    def _setup(self) -> None:
+        try:
+            bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+            self._bus = bus
+        except Exception:
+            return
+
+        session_path = self._resolve_session_path(bus)
+        if session_path:
+            self._sub_ids.append(
+                bus.signal_subscribe(
+                    "org.freedesktop.login1",
+                    "org.freedesktop.login1.Session",
+                    "Lock",
+                    session_path,
+                    None,
+                    Gio.DBusSignalFlags.NONE,
+                    lambda *_a: self._on_lock(False),
+                )
+            )
+            self._sub_ids.append(
+                bus.signal_subscribe(
+                    "org.freedesktop.login1",
+                    "org.freedesktop.login1.Session",
+                    "Unlock",
+                    session_path,
+                    None,
+                    Gio.DBusSignalFlags.NONE,
+                    lambda *_a: self._on_unlock(),
+                )
+            )
+
+        self._sub_ids.append(
+            bus.signal_subscribe(
+                "org.freedesktop.login1",
+                "org.freedesktop.login1.Manager",
+                "PrepareForSleep",
+                "/org/freedesktop/login1",
+                None,
+                Gio.DBusSignalFlags.NONE,
+                self._handle_prepare_for_sleep,
+            )
+        )
+        self.acquire_sleep_inhibitor()
+
+    def _handle_prepare_for_sleep(
+        self,
+        _conn: Gio.DBusConnection,
+        _sender: str | None,
+        _path: str,
+        _iface: str,
+        _sig: str,
+        params: GLib.Variant,
+    ) -> None:
+        starting = bool(params.unpack()[0])
+        if starting:
+            self._on_lock(True)
+        else:
+            self.acquire_sleep_inhibitor()
+            self._on_wake()
+
+    def acquire_sleep_inhibitor(self) -> None:
+        if self._bus is None or self._sleep_fd is not None:
+            return
+        try:
+            res, out_fd_list = self._bus.call_with_unix_fd_list_sync(
+                "org.freedesktop.login1",
+                "/org/freedesktop/login1",
+                "org.freedesktop.login1.Manager",
+                "Inhibit",
+                GLib.Variant(
+                    "(ssss)",
+                    ("sleep", "Eon OS Lock", "Lock screen before suspend", "delay"),
+                ),
+                GLib.VariantType("(h)"),
+                Gio.DBusCallFlags.NONE,
+                1500,
+                None,
+                None,
+            )
+            if out_fd_list is not None:
+                fd_idx = res.unpack()[0]
+                self._sleep_fd = os.dup(out_fd_list.get(fd_idx))
+        except Exception:
+            self._sleep_fd = None
+
+    def release_sleep_inhibitor(self) -> None:
+        if self._sleep_fd is not None:
+            try:
+                os.close(self._sleep_fd)
+            except OSError:
+                pass
+            self._sleep_fd = None
+
+    def close(self) -> None:
+        self.release_sleep_inhibitor()
+        if self._bus is not None:
+            for sid in self._sub_ids:
+                try:
+                    self._bus.signal_unsubscribe(sid)
+                except Exception:
+                    pass
+            self._sub_ids.clear()
+
+
+class EonGreeterApp(Gtk.Application):
+    """GTK4 application wrapper for eon-greeter login and preview modes."""
+
+    def __init__(self, preview: bool = False, lock_preview: bool = False) -> None:
         super().__init__(application_id=APP_ID)
         self._preview = preview
+        self._lock_preview = lock_preview
 
     def do_activate(self) -> None:
-        style_path = resolve_style_path()
-        if style_path is not None:
-            provider = Gtk.CssProvider()
-            provider.load_from_path(str(style_path))
-            display = Gdk.Display.get_default()
-            if display is not None:
-                Gtk.StyleContext.add_provider_for_display(
-                    display,
-                    provider,
-                    Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
-                )
-
+        _apply_css(Gdk.Display.get_default())
         win = self.get_active_window()
         if win is None:
-            win = EonGreeterWindow(self, preview=self._preview)
+            users = [discover_current_user()] if self._lock_preview else None
+            win = EonGreeterWindow(self, preview=self._preview, users=users)
         win.present()
+
+
+class EonLockerApp(Gtk.Application):
+    """Resident Wayland ext-session-lock-v1 lock screen daemon & one-shot locker."""
+
+    def __init__(
+        self,
+        session_lock_mod,
+        *,
+        once: bool = False,
+        pam: PamAuthenticator | None = None,
+    ) -> None:
+        super().__init__(
+            application_id=LOCKER_APP_ID,
+            flags=Gio.ApplicationFlags.NON_UNIQUE,
+        )
+        self._session_lock = session_lock_mod
+        self._once = once
+        self._pam = pam if pam is not None else PamAuthenticator()
+        self._lock_instance = None
+        self._is_locked = False
+        self._pending_sleep_release = False
+        self._sleep_timer_id: int | None = None
+        self._monitor: LogindSessionMonitor | None = None
+        self._windows: list[EonGreeterWindow] = []
+        self._held = False
+
+    def do_activate(self) -> None:
+        _apply_css(Gdk.Display.get_default())
+        if not self._held:
+            self.hold()
+            self._held = True
+
+        if self._once:
+            self.lock_now(for_sleep=False)
+            return
+
+        if self._monitor is None:
+            self._monitor = LogindSessionMonitor(
+                on_lock=self.lock_now,
+                on_unlock=self.unlock_now,
+                on_wake=self._on_wake,
+            )
+            _connect_unix_signal(signal.SIGUSR1, self._on_sigusr1)
+            _connect_unix_signal(signal.SIGTERM, self._on_shutdown_signal)
+            _connect_unix_signal(signal.SIGINT, self._on_shutdown_signal)
+
+    def _on_sigusr1(self) -> bool:
+        self.lock_now(for_sleep=False)
+        return GLib.SOURCE_CONTINUE
+
+    def _on_shutdown_signal(self) -> bool:
+        # Never exit silently while holding a compositor lock unless unlocked first.
+        if not self._is_locked and self._lock_instance is None:
+            if self._monitor is not None:
+                self._monitor.close()
+            if self._held:
+                self.release()
+                self._held = False
+            self.quit()
+        return GLib.SOURCE_REMOVE
+
+    def _cancel_sleep_timer(self) -> None:
+        if self._sleep_timer_id is not None:
+            GLib.source_remove(self._sleep_timer_id)
+            self._sleep_timer_id = None
+
+    def _release_sleep_if_needed(self) -> None:
+        self._cancel_sleep_timer()
+        self._pending_sleep_release = False
+        if self._monitor is not None:
+            self._monitor.release_sleep_inhibitor()
+
+    def lock_now(self, for_sleep: bool = False) -> None:
+        if self._lock_instance is not None:
+            if for_sleep and self._is_locked:
+                self._release_sleep_if_needed()
+            return
+
+        self._pending_sleep_release = for_sleep
+        inst = self._session_lock.Instance.new()
+        self._lock_instance = inst
+        self._is_locked = False
+        current_user = discover_current_user()
+
+        def on_monitor(_inst, gdk_monitor: Gdk.Monitor) -> None:
+            win = EonGreeterWindow(
+                self,
+                lock_mode=True,
+                users=[current_user],
+                auth_fn=self._pam.authenticate,
+                on_unlocked=self.unlock_now,
+            )
+            self._windows.append(win)
+            win.connect(
+                "destroy",
+                lambda w, *_a: self._windows.remove(w) if w in self._windows else None,
+            )
+            inst.assign_window_to_monitor(win, gdk_monitor)
+
+        def on_locked(_inst) -> None:
+            self._is_locked = True
+            if self._pending_sleep_release:
+                self._release_sleep_if_needed()
+
+        def on_unlocked(_inst) -> None:
+            self._is_locked = False
+            self._lock_instance = None
+            self._windows.clear()
+            self._cancel_sleep_timer()
+            if self._once:
+                if self._monitor is not None:
+                    self._monitor.close()
+                if self._held:
+                    self.release()
+                    self._held = False
+                self.quit()
+
+        def on_failed(_inst) -> None:
+            self._is_locked = False
+            self._lock_instance = None
+            self._windows.clear()
+            self._release_sleep_if_needed()
+            if self._once:
+                if self._monitor is not None:
+                    self._monitor.close()
+                if self._held:
+                    self.release()
+                    self._held = False
+                self.quit()
+
+        inst.connect("monitor", on_monitor)
+        inst.connect("locked", on_locked)
+        inst.connect("unlocked", on_unlocked)
+        inst.connect("failed", on_failed)
+
+        if for_sleep:
+            self._cancel_sleep_timer()
+            self._sleep_timer_id = GLib.timeout_add_seconds(
+                3, lambda *_: (self._release_sleep_if_needed(), GLib.SOURCE_REMOVE)[1]
+            )
+
+        if not inst.lock():
+            on_failed(inst)
+
+    def unlock_now(self) -> None:
+        if self._lock_instance is not None:
+            self._lock_instance.unlock()
+
+    def _on_wake(self) -> None:
+        for win in list(self._windows):
+            if not win._destroyed:
+                win._password_entry.grab_focus()
+
+    def do_shutdown(self) -> None:
+        self._cancel_sleep_timer()
+        if self._monitor is not None:
+            self._monitor.close()
+        Gtk.Application.do_shutdown(self)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
-    preview = "--preview" in args
-    app = EonGreeterApp(preview=preview)
-    return app.run(None)
+    if "--preview" in args:
+        return EonGreeterApp(preview=True).run(None)
+    if "--preview-lock" in args:
+        return EonGreeterApp(preview=True, lock_preview=True).run(None)
+
+    want_locker = (
+        "--locker" in args
+        or "--lock-now" in args
+        or (not os.environ.get("GREETD_SOCK") and bool(os.environ.get("WAYLAND_DISPLAY")))
+    )
+    if want_locker:
+        sl_mod = load_session_lock_module()
+        Gtk.init()
+        if sl_mod is None or not sl_mod.is_supported():
+            if "--lock-now" not in args and os.access(UPSTREAM_COSMIC_GREETER, os.X_OK):
+                cleaned = strip_preload_lib(os.environ.get("LD_PRELOAD", ""))
+                if cleaned:
+                    os.environ["LD_PRELOAD"] = cleaned
+                else:
+                    os.environ.pop("LD_PRELOAD", None)
+                os.execv(UPSTREAM_COSMIC_GREETER, [UPSTREAM_COSMIC_GREETER])
+            print("Gtk4SessionLock (ext-session-lock-v1) is unavailable.", file=sys.stderr)
+            return 1
+        return EonLockerApp(sl_mod, once=("--lock-now" in args)).run(None)
+
+    return EonGreeterApp(preview=False).run(None)
 
 
 if __name__ == "__main__":

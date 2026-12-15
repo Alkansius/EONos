@@ -51,6 +51,7 @@ done
 
 chroot_exec apk add --no-cache \
     cage \
+    gtk4-layer-shell \
     cosmic-session \
     cosmic-greeter \
     cosmic-greeter-openrc \
@@ -227,9 +228,28 @@ fi
 GREETER_SRC="${PROJECT_DIR}/greeter"
 [ -f "${GREETER_SRC}/eon-greeter" ] || die "Missing custom greeter entrypoint: ${GREETER_SRC}/eon-greeter"
 [ -f "${GREETER_SRC}/style.css" ] || die "Missing custom greeter stylesheet: ${GREETER_SRC}/style.css"
-mkdir -p "${ROOTFS}/usr/libexec" "${ROOTFS}/usr/share/eon-greeter"
+mkdir -p "${ROOTFS}/usr/libexec" "${ROOTFS}/usr/libexec/eon-shims" "${ROOTFS}/usr/share/eon-greeter"
 install -m 0755 "${GREETER_SRC}/eon-greeter" "${ROOTFS}/usr/libexec/eon-greeter"
 install -m 0644 "${GREETER_SRC}/style.css" "${ROOTFS}/usr/share/eon-greeter/style.css"
+
+cat > "${ROOTFS}/usr/libexec/eon-shims/cosmic-greeter" <<'EOF'
+#!/bin/sh
+# Eon OS session locker shim for cosmic-session: launches custom GTK4 eon-greeter
+# with Gtk4SessionLock preload, falling back cleanly to upstream cosmic-greeter.
+if [ -n "${GREETD_SOCK:-}" ] && [ -x /usr/libexec/eon-greeter ]; then
+    exec /usr/libexec/eon-greeter "$@"
+fi
+if [ -x /usr/libexec/eon-greeter ] \
+   && [ -r /usr/lib/liblayer-shell-preload.so ] \
+   && [ -r /usr/lib/girepository-1.0/Gtk4SessionLock-1.0.typelib ]; then
+    export GDK_BACKEND=wayland
+    export GTK_THEME="Adwaita:dark"
+    export LD_PRELOAD="/usr/lib/liblayer-shell-preload.so${LD_PRELOAD:+:$LD_PRELOAD}"
+    exec /usr/libexec/eon-greeter --locker "$@"
+fi
+exec /usr/bin/cosmic-greeter "$@"
+EOF
+chmod 0755 "${ROOTFS}/usr/libexec/eon-shims/cosmic-greeter"
 
 cat > "${ROOTFS}/usr/libexec/eon-cosmic-greeter-start" <<'EOF'
 #!/bin/sh
@@ -374,6 +394,10 @@ fi
 
 if [ -x /usr/libexec/eon-pipewire-start ]; then
     /usr/libexec/eon-pipewire-start >/dev/null 2>&1 || true
+fi
+
+if [ -d /usr/libexec/eon-shims ]; then
+    export PATH="/usr/libexec/eon-shims:${PATH}"
 fi
 
 exec /usr/bin/start-cosmic "$@"
