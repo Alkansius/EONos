@@ -46,7 +46,7 @@
 +        dx.abs() > DRAG_SETTLE_EPSILON
 +            || dy.abs() > DRAG_SETTLE_EPSILON
 +            || (self.previous == ManagedLayer::Tiling
-+                && Instant::now().duration_since(self.start).as_millis() as f64
++                && (Instant::now().duration_since(self.start).as_millis() as f64)
 +                    < RESCALE_ANIMATION_DURATION)
 +    }
 +
@@ -354,7 +354,7 @@
          for set in self.workspaces.sets.values_mut() {
              set.sticky_layer.update_animation_state();
          }
-+        for seat in &self.seats {
++        for seat in self.seats.iter() {
 +            if let Some(state) = seat.user_data().get::<SeatMoveGrabState>()
 +                && let Some(grab) = state.lock().unwrap().as_mut()
 +            {
