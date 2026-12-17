@@ -106,6 +106,36 @@ button.eon-secondary-btn:hover {
     background-color: rgba(255, 255, 255, 0.11);
 }
 
+.eon-lang-card {
+    padding: 12px 16px;
+}
+
+.eon-lang-icon {
+    color: #79f2ff;
+}
+
+.eon-lang-label {
+    font-weight: 600;
+    color: #d7e2f2;
+    margin-right: 4px;
+}
+
+dropdown.eon-lang-dropdown > button {
+    background-color: rgba(0, 229, 255, 0.12);
+    border: 1px solid rgba(0, 229, 255, 0.45);
+    color: #e9fbff;
+    border-radius: 10px;
+    padding: 7px 14px;
+    font-weight: 600;
+    min-width: 240px;
+}
+
+dropdown.eon-lang-dropdown > button:hover {
+    background-color: rgba(0, 229, 255, 0.20);
+    border-color: #00e5ff;
+    color: #ffffff;
+}
+
 button.eon-lang-btn {
     background-color: rgba(255, 255, 255, 0.05);
     border: 1px solid rgba(255, 255, 255, 0.12);
