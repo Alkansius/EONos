@@ -6,6 +6,7 @@
       og_desc: "Майбутня швидка та чиста Linux-система в активній розробці на Alpine 3.25, Linux 7.3, OpenRC і Eon COSMIC з власними Rust-віджетами.",
       brand_sub: "Alpine · Eon COSMIC",
       nav_about: "Про систему",
+      nav_flatpak: "Flatpak",
       nav_gallery: "Галерея і стек",
       nav_devices: "Пристрої і Roadmap",
       nav_support: "Підтримати",
@@ -47,6 +48,29 @@
       about_card1_s: "Тайлінг, швидкий огляд по Super та чисті нативні вікна",
       about_card2_t: "Мінімальне споживання ресурсів",
       about_card2_s: "Комфортна робота навіть на 4 ГБ RAM і базових ноутбуках",
+      fp_kicker: "Flatpak і безпека",
+      fp_title: "Застосунки в ізольованій пісочниці",
+      fp_desc: "Базова система Eon OS лишається чистою та легкою, а щоденні програми встановлюються через Flatpak (Flathub) із жорсткою ізоляцією та контролем дозволів.",
+      fp_badge: "Bubblewrap · XDG Portals",
+      fp_sec_h: "Безпека та чистота системи",
+      fp_p1_t: "Ізольована пісочниця",
+      fp_p1_d: "Кожен застосунок працює у власному контейнері й не має прямого доступу до системних файлів або інших програм.",
+      fp_p2_t: "Контроль дозволів",
+      fp_p2_d: "Доступ до файлів, камери, мікрофона та мережі проходить через XDG Portals і легко обмежується в будь-який момент.",
+      fp_p3_t: "Незалежність від бази Alpine",
+      fp_p3_d: "Система на musl залишається надлегкою, а тисячі програм із Flathub (зокрема популярні браузери й плеєри) оновлюються окремо.",
+      fp_flathub_btn: "Відкрити Flathub",
+      fp_wiki_btn: "Flatpak на Вікіпедії ↗",
+      fp_wiki_url: "https://uk.wikipedia.org/wiki/Flatpak",
+      fp_apps_badge: "Fluent Icon Theme · Eon OS",
+      fp_apps_count: "10 застосунків",
+      fp_apps_h: "Знайомі програми у фірмовому стилі Fluent",
+      fp_apps_p: "Браузери, медіаплеєри, галерея та інструменти — усе має єдиний охайний вигляд і працює без втручання в системні пакети.",
+      fp_app_gallery: "Галерея",
+      fp_app_music: "Музичний плеєр",
+      fp_app_video: "Відеоплеєр",
+      fp_app_terminal: "Термінал",
+      fp_foot_note: "Встановлення в один клік із вбудованої Крамниці застосунків або командою flatpak install.",
       dev_lbl_phone: "Мобільний концепт Eon-Shell",
       dev_lbl_tablet: "Планшетний форм-фактор",
       dev_lbl_companion: "Єдина екосистема в дорозі",
@@ -158,6 +182,7 @@
       og_desc: "An upcoming fast, bloat-free Linux desktop OS in active development on Alpine 3.25, Linux 7.3, OpenRC, and Eon COSMIC with custom Rust panel applets.",
       brand_sub: "Alpine · Eon COSMIC",
       nav_about: "About",
+      nav_flatpak: "Flatpak",
       nav_gallery: "Gallery & Stack",
       nav_devices: "Devices & Roadmap",
       nav_support: "Support",
@@ -199,6 +224,29 @@
       about_card1_s: "Tiling, instant Super overview, and clean native windows",
       about_card2_t: "Minimal Resource Footprint",
       about_card2_s: "Snappy everyday performance even on 4 GB RAM laptops",
+      fp_kicker: "Flatpak & Security",
+      fp_title: "Sandboxed Apps, Zero System Bloat",
+      fp_desc: "The Alpine core of Eon OS stays lean and untouched, while everyday apps run via Flatpak (Flathub) with strict sandboxing and permission control.",
+      fp_badge: "Bubblewrap · XDG Portals",
+      fp_sec_h: "App Isolation & System Integrity",
+      fp_p1_t: "Process Sandboxing",
+      fp_p1_d: "Every app runs inside its own isolated container without direct access to core system files or other applications.",
+      fp_p2_t: "Granular Permissions",
+      fp_p2_d: "Access to files, camera, microphone, and network is mediated by XDG Portals and can be restricted at any time.",
+      fp_p3_t: "Untouched Alpine Core",
+      fp_p3_d: "Your musl base stays razor-lean while thousands of Flathub apps—including major browsers and media players—update independently.",
+      fp_flathub_btn: "Explore Flathub",
+      fp_wiki_btn: "Flatpak on Wikipedia ↗",
+      fp_wiki_url: "https://en.wikipedia.org/wiki/Flatpak",
+      fp_apps_badge: "Fluent Icon Theme · Eon OS",
+      fp_apps_count: "10 featured apps",
+      fp_apps_h: "Everyday Apps in Fluent Style",
+      fp_apps_p: "Browsers, media players, gallery, and core tools share a cohesive Fluent look while staying completely isolated from base OS packages.",
+      fp_app_gallery: "Gallery",
+      fp_app_music: "Music Player",
+      fp_app_video: "Video Player",
+      fp_app_terminal: "Terminal",
+      fp_foot_note: "Install in one click from the built-in App Store or via flatpak install.",
       dev_lbl_phone: "Eon-Shell Mobile Concept",
       dev_lbl_tablet: "Tablet Form Factor",
       dev_lbl_companion: "Unified Ecosystem on the Go",
@@ -470,6 +518,11 @@
     });
 
     updateReleaseBadge();
+
+    const fpWikiLink = document.getElementById("flatpakWikiLink");
+    if (fpWikiLink && dict.fp_wiki_url) {
+      fpWikiLink.href = dict.fp_wiki_url;
+    }
 
     const galList = getFilteredGallery();
     const activeGal = galList[galIndex];
@@ -792,6 +845,11 @@
       if (!rel || !rel.tag_name) return;
       latestReleaseTag = rel.tag_name;
       updateReleaseBadge();
+
+    const fpWikiLink = document.getElementById("flatpakWikiLink");
+    if (fpWikiLink && dict.fp_wiki_url) {
+      fpWikiLink.href = dict.fp_wiki_url;
+    }
       const isoAsset = Array.isArray(rel.assets)
         ? rel.assets.find((a) => typeof a.name === "string" && a.name.toLowerCase().endsWith(".iso"))
         : null;

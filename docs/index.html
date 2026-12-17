@@ -36,6 +36,7 @@
 
       <nav class="nav-links" aria-label="Primary navigation">
         <a href="#about" data-i18n="nav_about">Про систему</a>
+        <a href="#flatpak" data-i18n="nav_flatpak">Flatpak</a>
         <a href="#gallery" data-i18n="nav_gallery">Галерея і стек</a>
         <a href="#devices" data-i18n="nav_devices">Пристрої і Roadmap</a>
         <a href="#support" data-i18n="nav_support">Підтримати</a>
@@ -95,6 +96,7 @@
 
     <div class="mobile-drawer" id="mobileDrawer" hidden>
       <a href="#about" data-i18n="nav_about">Про систему</a>
+      <a href="#flatpak" data-i18n="nav_flatpak">Flatpak</a>
       <a href="#gallery" data-i18n="nav_gallery">Галерея і стек</a>
       <a href="#devices" data-i18n="nav_devices">Пристрої і Roadmap</a>
       <a href="#support" data-i18n="nav_support">Підтримати</a>
@@ -325,6 +327,177 @@
           </div>
           <h3 data-i18n="p4_title">Фірмовий Greeter і інсталятор</h3>
           <p data-i18n="p4_desc">Стилізований GTK4-екран входу й блокування eon-greeter, іконки Fluent + OneUI4, шрифт Inter, тихий Limine + Plymouth та GTK4-інсталятор.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- SECTION 2.5: FLATPAK & APP SECURITY BENTO -->
+    <section class="bento-section reveal" id="flatpak">
+      <div class="section-heading">
+        <span class="kicker" data-i18n="fp_kicker">Flatpak і безпека</span>
+        <h2 data-i18n="fp_title">Застосунки в ізольованій пісочниці</h2>
+        <p class="section-desc" data-i18n="fp_desc">
+          Базова система Eon OS лишається чистою та легкою, а щоденні програми встановлюються через Flatpak (Flathub) із жорсткою ізоляцією та контролем дозволів.
+        </p>
+      </div>
+
+      <div class="bento-grid bento-flatpak">
+        <!-- Left Security Bento Tile -->
+        <article class="bento-tile tile-flatpak-security span-5">
+          <div class="tile-top-row">
+            <span class="support-badge" data-i18n="fp_badge">Bubblewrap · XDG Portals</span>
+            <span class="tile-tag">Sandbox</span>
+          </div>
+
+          <h3 data-i18n="fp_sec_h">Безпека та чистота системи</h3>
+
+          <ul class="fp-pillars">
+            <li class="fp-pillar">
+              <span class="fp-pillar-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <path d="M12 3.2 5 6.2v5.4c0 4.5 2.9 8.4 7 9.7 4.1-1.3 7-5.2 7-9.7V6.2l-7-3Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                  <path d="m9.2 12.1 1.9 1.9 3.8-4.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </span>
+              <div>
+                <strong data-i18n="fp_p1_t">Ізольована пісочниця</strong>
+                <p data-i18n="fp_p1_d">Кожен застосунок працює у власному контейнері й не має прямого доступу до системних файлів або інших програм.</p>
+              </div>
+            </li>
+
+            <li class="fp-pillar">
+              <span class="fp-pillar-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <rect x="4" y="10.5" width="16" height="10" rx="2.5" stroke="currentColor" stroke-width="1.8"/>
+                  <path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                </svg>
+              </span>
+              <div>
+                <strong data-i18n="fp_p2_t">Контроль дозволів</strong>
+                <p data-i18n="fp_p2_d">Доступ до файлів, камери, мікрофона та мережі проходить через XDG Portals і легко обмежується в будь-який момент.</p>
+              </div>
+            </li>
+
+            <li class="fp-pillar">
+              <span class="fp-pillar-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <path d="M12 3.5 4 7.8 12 12l8-4.2-8-4.3Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                  <path d="M4 12.2 12 16.5l8-4.3M4 16.5l8 4.2 8-4.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </span>
+              <div>
+                <strong data-i18n="fp_p3_t">Незалежність від бази Alpine</strong>
+                <p data-i18n="fp_p3_d">Система на musl залишається надлегкою, а тисячі програм із Flathub (зокрема популярні браузери й плеєри) оновлюються окремо.</p>
+              </div>
+            </li>
+          </ul>
+
+          <div class="fp-actions">
+            <a
+              class="btn-primary"
+              href="https://flathub.org/"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-i18n="fp_flathub_btn"
+            >Відкрити Flathub</a>
+            <a
+              class="btn-ghost"
+              id="flatpakWikiLink"
+              href="https://uk.wikipedia.org/wiki/Flatpak"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-i18n="fp_wiki_btn"
+            >Flatpak на Вікіпедії ↗</a>
+          </div>
+        </article>
+
+        <!-- Right Fluent Icons Showcase Bento Tile -->
+        <article class="bento-tile tile-flatpak-apps span-7">
+          <div class="tile-top-row">
+            <span class="support-badge support-badge-soft" data-i18n="fp_apps_badge">Fluent Icon Theme · Eon OS</span>
+            <span class="tile-tag" data-i18n="fp_apps_count">10 застосунків</span>
+          </div>
+
+          <h3 data-i18n="fp_apps_h">Знайомі програми у фірмовому стилі Fluent</h3>
+          <p class="fp-apps-desc" data-i18n="fp_apps_p">
+            Браузери, медіаплеєри, галерея та інструменти — усе має єдиний охайний вигляд і працює без втручання в системні пакети.
+          </p>
+
+          <div class="fp-icon-grid" role="list" aria-label="Featured Flatpak and Eon OS Fluent icons">
+            <div class="fp-app-card" role="listitem">
+              <span class="fp-app-icon-wrap">
+                <img src="assets/icons/gallery.svg" alt="Gallery Fluent icon" loading="lazy" />
+              </span>
+              <span class="fp-app-name" data-i18n="fp_app_gallery">Галерея</span>
+            </div>
+
+            <div class="fp-app-card" role="listitem">
+              <span class="fp-app-icon-wrap">
+                <img src="assets/icons/music.svg" alt="Music Player Fluent icon" loading="lazy" />
+              </span>
+              <span class="fp-app-name" data-i18n="fp_app_music">Музичний плеєр</span>
+            </div>
+
+            <div class="fp-app-card" role="listitem">
+              <span class="fp-app-icon-wrap">
+                <img src="assets/icons/video.svg" alt="Video Player Fluent icon" loading="lazy" />
+              </span>
+              <span class="fp-app-name" data-i18n="fp_app_video">Відеоплеєр</span>
+            </div>
+
+            <div class="fp-app-card" role="listitem">
+              <span class="fp-app-icon-wrap">
+                <img src="assets/icons/chrome.svg" alt="Google Chrome Fluent icon" loading="lazy" />
+              </span>
+              <span class="fp-app-name">Chrome</span>
+            </div>
+
+            <div class="fp-app-card" role="listitem">
+              <span class="fp-app-icon-wrap">
+                <img src="assets/icons/edge.svg" alt="Microsoft Edge Fluent icon" loading="lazy" />
+              </span>
+              <span class="fp-app-name">Microsoft Edge</span>
+            </div>
+
+            <div class="fp-app-card" role="listitem">
+              <span class="fp-app-icon-wrap">
+                <img src="assets/icons/firefox.svg" alt="Mozilla Firefox Fluent icon" loading="lazy" />
+              </span>
+              <span class="fp-app-name">Firefox</span>
+            </div>
+
+            <div class="fp-app-card" role="listitem">
+              <span class="fp-app-icon-wrap">
+                <img src="assets/icons/brave.svg" alt="Brave Browser Fluent icon" loading="lazy" />
+              </span>
+              <span class="fp-app-name">Brave</span>
+            </div>
+
+            <div class="fp-app-card" role="listitem">
+              <span class="fp-app-icon-wrap">
+                <img src="assets/icons/opera.svg" alt="Opera Browser Fluent icon" loading="lazy" />
+              </span>
+              <span class="fp-app-name">Opera</span>
+            </div>
+
+            <div class="fp-app-card" role="listitem">
+              <span class="fp-app-icon-wrap">
+                <img src="assets/icons/vivaldi.svg" alt="Vivaldi Browser Fluent icon" loading="lazy" />
+              </span>
+              <span class="fp-app-name">Vivaldi</span>
+            </div>
+
+            <div class="fp-app-card" role="listitem">
+              <span class="fp-app-icon-wrap">
+                <img src="assets/icons/terminal.svg" alt="Terminal Fluent icon" loading="lazy" />
+              </span>
+              <span class="fp-app-name" data-i18n="fp_app_terminal">Термінал</span>
+            </div>
+          </div>
+
+          <p class="fp-foot-note" data-i18n="fp_foot_note">
+            Встановлення в один клік із вбудованої Крамниці застосунків або командою <code>flatpak install</code>.
+          </p>
         </article>
       </div>
     </section>

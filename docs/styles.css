@@ -1489,6 +1489,177 @@ html[data-theme="light"] .theme-toggle .icon-moon {
 .lightbox-prev { left: -56px; }
 .lightbox-next { right: -56px; }
 
+/* =========================================================================
+   Section 2.5: Flatpak & App Security Bento + Fluent Icons Showcase
+   ========================================================================= */
+.tile-flatpak-security {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  background:
+    radial-gradient(ellipse 85% 65% at 8% 0%, rgba(55, 199, 201, 0.16), transparent 62%),
+    var(--tile-bg);
+  border-color: rgba(55, 199, 201, 0.28);
+}
+
+.tile-flatpak-security h3,
+.tile-flatpak-apps h3 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.fp-pillars {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.fp-pillar {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.fp-pillar-icon {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(55, 199, 201, 0.14);
+  border: 1px solid rgba(55, 199, 201, 0.28);
+  color: #7ef1f5;
+}
+
+.fp-pillar-icon svg {
+  width: 19px;
+  height: 19px;
+}
+
+.fp-pillar strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-main);
+  margin-bottom: 3px;
+}
+
+.fp-pillar p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.fp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+.tile-flatpak-apps {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  background:
+    radial-gradient(ellipse 75% 65% at 92% 8%, rgba(62, 195, 228, 0.15), transparent 62%),
+    var(--tile-bg);
+}
+
+.fp-apps-desc {
+  margin: -6px 0 0;
+  font-size: 14px;
+  line-height: 1.58;
+  color: var(--text-muted);
+}
+
+.fp-icon-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.fp-app-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 14px 8px 12px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  text-align: center;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease, background-color 200ms ease, box-shadow 200ms ease;
+}
+
+.fp-app-card:hover {
+  transform: translateY(-4px);
+  background: rgba(55, 199, 201, 0.11);
+  border-color: rgba(62, 195, 228, 0.48);
+  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(62, 195, 228, 0.15);
+}
+
+.fp-app-icon-wrap {
+  width: 54px;
+  height: 54px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  background: radial-gradient(circle at 50% 35%, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02));
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fp-app-card:hover .fp-app-icon-wrap {
+  transform: scale(1.08);
+}
+
+.fp-app-icon-wrap img {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.32));
+}
+
+.fp-app-name {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--text-main);
+}
+
+.fp-foot-note {
+  margin: auto 0 0;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: rgba(55, 199, 201, 0.08);
+  border: 1px solid rgba(55, 199, 201, 0.2);
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.fp-foot-note code {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 12px;
+  color: #7ef1f5;
+}
+
 /* Smooth Scroll Reveal */
 html.js-ready .reveal {
   opacity: 0;
@@ -1513,6 +1684,8 @@ html.js-ready .reveal.is-visible {
 
   .tile-hero-copy,
   .tile-hero-media,
+  .tile-flatpak-security,
+  .tile-flatpak-apps,
   .tile-gallery-stage,
   .tile-specs,
   .tile-donate,
@@ -1570,6 +1743,10 @@ html.js-ready .reveal.is-visible {
 
   .gallery-thumbs {
     grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .fp-icon-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .footer-columns {
@@ -1858,6 +2035,55 @@ html[data-theme="light"] .tile-donate {
     radial-gradient(ellipse 80% 70% at 10% 0%, rgba(55, 199, 201, 0.2), transparent 60%),
     var(--tile-bg);
   border-color: rgba(13, 141, 153, 0.35);
+}
+
+html[data-theme="light"] .tile-flatpak-security {
+  background:
+    radial-gradient(ellipse 85% 65% at 8% 0%, rgba(55, 199, 201, 0.18), transparent 62%),
+    var(--tile-bg);
+  border-color: rgba(13, 141, 153, 0.32);
+}
+
+html[data-theme="light"] .tile-flatpak-apps {
+  background:
+    radial-gradient(ellipse 75% 65% at 92% 8%, rgba(62, 195, 228, 0.16), transparent 62%),
+    var(--tile-bg);
+}
+
+html[data-theme="light"] .fp-pillar,
+html[data-theme="light"] .fp-app-card {
+  background: rgba(255, 255, 255, 0.65);
+  border-color: rgba(14, 38, 54, 0.11);
+}
+
+html[data-theme="light"] .fp-app-card:hover {
+  background: rgba(13, 141, 153, 0.1);
+  border-color: rgba(13, 141, 153, 0.45);
+  box-shadow: 0 12px 24px rgba(14, 38, 54, 0.1);
+}
+
+html[data-theme="light"] .fp-pillar-icon {
+  background: rgba(13, 141, 153, 0.12);
+  border-color: rgba(13, 141, 153, 0.28);
+  color: #086d78;
+}
+
+html[data-theme="light"] .fp-app-icon-wrap {
+  background: radial-gradient(circle at 50% 35%, rgba(13, 141, 153, 0.08), rgba(14, 38, 54, 0.02));
+}
+
+html[data-theme="light"] .fp-app-icon-wrap img {
+  filter: drop-shadow(0 5px 10px rgba(12, 34, 48, 0.16));
+}
+
+html[data-theme="light"] .fp-foot-note {
+  background: rgba(13, 141, 153, 0.09);
+  border-color: rgba(13, 141, 153, 0.24);
+  color: #243b4a;
+}
+
+html[data-theme="light"] .fp-foot-note code {
+  color: #076670;
 }
 
 html[data-theme="light"] .card-copy-box {
