@@ -5,3 +5,6 @@ out/
 *.squashfs
 *.tar.gz
 applets/target/
+
+__pycache__/
+*.py[cod]
