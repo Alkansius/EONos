@@ -827,7 +827,7 @@ if [ "${SKIP_COMP_PATCH:-0}" != "1" ] && [ -f "$COMP_PATCH" ]; then
         chroot_exec apk add --no-cache --virtual .eon-comp-build \
             cargo rust pkgconf git patch musl-dev \
             libdisplay-info-dev mesa-dev libdrm-dev libinput-dev pixman-dev \
-            seatd-dev eudev-dev libxkbcommon-dev wayland-dev dbus-dev expat-dev
+            libseat-dev eudev-dev libxkbcommon-dev wayland-dev dbus-dev expat-dev
 
         rm -rf "${ROOTFS}/tmp/eon-comp-build" "${ROOTFS}/tmp/eon-cargo-home"
         mkdir -p "${ROOTFS}/tmp/eon-comp-build" "${ROOTFS}/tmp/eon-cargo-home"
@@ -843,6 +843,7 @@ if [ "${SKIP_COMP_PATCH:-0}" != "1" ] && [ -f "$COMP_PATCH" ]; then
             patch -p1 -i /tmp/eon-comp-build/smooth-animations.patch
             CARGO_HOME=/tmp/eon-cargo-home \
             CARGO_NET_GIT_FETCH_WITH_CLI=true \
+            CARGO_PROFILE_RELEASE_LTO=thin \
                 cargo build --release --no-default-features --features logind
         "
 

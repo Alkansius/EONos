@@ -106,13 +106,14 @@ jobs:
             -v "${GITHUB_WORKSPACE}/.ota-comp-cargo:/cargo" \
             -e CARGO_HOME=/cargo \
             -e CARGO_NET_GIT_FETCH_WITH_CLI=true \
+            -e CARGO_PROFILE_RELEASE_LTO=thin \
             -w /work \
             alpine:3.25 \
             sh -eu -c '
               apk add --no-cache \
                 git patch cargo rust pkgconf musl-dev \
                 libdisplay-info-dev mesa-dev libdrm-dev libinput-dev pixman-dev \
-                seatd-dev eudev-dev libxkbcommon-dev wayland-dev dbus-dev expat-dev
+                libseat-dev eudev-dev libxkbcommon-dev wayland-dev dbus-dev expat-dev
               rm -rf /tmp/cosmic-comp-src
               git clone --depth 1 --branch epoch-1.12.0 https://github.com/pop-os/cosmic-comp.git /tmp/cosmic-comp-src
               cd /tmp/cosmic-comp-src

@@ -276,7 +276,7 @@ notify_desktop() {
         [ -n "$user_name" ] || continue
         env EON_N_TITLE="$title" EON_N_BODY="$body" \
             su -s /bin/sh "$user_name" -c \
-            "DBUS_SESSION_BUS_ADDRESS='unix:path=${bus}' notify-send -a 'Eon OS' -i system-software-update -- \"\$EON_N_TITLE\" \"\$EON_N_BODY\"" \
+            "DBUS_SESSION_BUS_ADDRESS='unix:path=${bus}' notify-send -a 'Eon OS' -i update-manager -- \"\$EON_N_TITLE\" \"\$EON_N_BODY\"" \
             >/dev/null 2>&1 || true
     done
 }
@@ -379,7 +379,7 @@ build_patched_comp_local() {
     apk add --no-cache --virtual .eon-comp-ota-build \
         cargo rust pkgconf git patch musl-dev \
         libdisplay-info-dev mesa-dev libdrm-dev libinput-dev pixman-dev \
-        seatd-dev eudev-dev libxkbcommon-dev wayland-dev dbus-dev expat-dev || return 1
+        libseat-dev eudev-dev libxkbcommon-dev wayland-dev dbus-dev expat-dev || return 1
 
     comp_build="${WORK_DIR}/comp-build"
     mkdir -p "$comp_build"
@@ -391,6 +391,7 @@ build_patched_comp_local() {
         patch -p1 -i "$patch_file"
         CARGO_HOME="${comp_build}/cargo" \
         CARGO_NET_GIT_FETCH_WITH_CLI=true \
+        CARGO_PROFILE_RELEASE_LTO=thin \
             cargo build --release --no-default-features --features logind
         mkdir -p /usr/local/bin
         install -m 0755 "${comp_build}/src/target/release/cosmic-comp" /usr/local/bin/cosmic-comp.new
