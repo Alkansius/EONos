@@ -7,6 +7,7 @@ on:
     paths:
       - "applets/**"
       - "assets/eon-apps-button.png"
+      - "patches/cosmic-comp-smooth-animations.patch"
       - ".github/workflows/ota-applets.yml"
   workflow_dispatch:
 
@@ -80,3 +81,62 @@ jobs:
           files: |
             eon-applets-x86_64-musl.tar.gz
             eon-applets-x86_64-musl.tar.gz.sha256
+
+  build-musl-compositor:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache Cargo crates for cosmic-comp
+        uses: actions/cache@v4
+        with:
+          path: |
+            .ota-comp-cargo/registry
+            .ota-comp-cargo/git
+          key: alpine-3.25-cosmic-comp-epoch-1.12.0-${{ hashFiles('patches/cosmic-comp-smooth-animations.patch') }}
+          restore-keys: |
+            alpine-3.25-cosmic-comp-epoch-1.12.0-
+
+      - name: Build patched cosmic-comp musl binary in Alpine 3.25 container
+        run: |
+          mkdir -p .ota-comp-cargo dist-comp
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/work" \
+            -v "${GITHUB_WORKSPACE}/.ota-comp-cargo:/cargo" \
+            -e CARGO_HOME=/cargo \
+            -e CARGO_NET_GIT_FETCH_WITH_CLI=true \
+            -w /work \
+            alpine:3.25 \
+            sh -eu -c '
+              apk add --no-cache \
+                git patch cargo rust pkgconf musl-dev \
+                libdisplay-info-dev mesa-dev libdrm-dev libinput-dev pixman-dev \
+                seatd-dev eudev-dev libxkbcommon-dev wayland-dev dbus-dev expat-dev
+              rm -rf /tmp/cosmic-comp-src
+              git clone --depth 1 --branch epoch-1.12.0 https://github.com/pop-os/cosmic-comp.git /tmp/cosmic-comp-src
+              cd /tmp/cosmic-comp-src
+              patch -p1 -i /work/patches/cosmic-comp-smooth-animations.patch
+              cargo build --release --no-default-features --features logind
+              cp /tmp/cosmic-comp-src/target/release/cosmic-comp /work/dist-comp/cosmic-comp
+            '
+
+      - name: Package cosmic-comp OTA bundle and checksums
+        run: |
+          sha256sum patches/cosmic-comp-smooth-animations.patch | awk '{print $1}' > dist-comp/comp-patch.sha256
+          printf '%s\n' "${{ github.sha }}" > dist-comp/bundle-commit.txt
+          tar -czf eon-cosmic-comp-x86_64-musl.tar.gz -C dist-comp .
+          sha256sum eon-cosmic-comp-x86_64-musl.tar.gz > eon-cosmic-comp-x86_64-musl.tar.gz.sha256
+          cat dist-comp/comp-patch.sha256
+          cat eon-cosmic-comp-x86_64-musl.tar.gz.sha256
+
+      - name: Publish cosmic-comp to ota-latest prerelease
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ota-latest
+          name: Eon OS OTA Prebuilt Applets (musl)
+          prerelease: true
+          make_latest: false
+          files: |
+            eon-cosmic-comp-x86_64-musl.tar.gz
+            eon-cosmic-comp-x86_64-musl.tar.gz.sha256
