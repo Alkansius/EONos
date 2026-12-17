@@ -224,7 +224,13 @@ pub fn run_power_cmd(cmd: PowerCmd) {
     match cmd {
         PowerCmd::Shutdown => spawn_detached("cosmic-osd", &["shutdown"]),
         PowerCmd::Reboot => spawn_detached("loginctl", &["reboot"]),
-        PowerCmd::Lock => spawn_detached("loginctl", &["lock-session"]),
+        PowerCmd::Lock => {
+            if Path::new("/usr/libexec/eon-lock-screen").exists() {
+                spawn_detached("/usr/libexec/eon-lock-screen", &[]);
+            } else {
+                spawn_detached("loginctl", &["lock-session"]);
+            }
+        }
     }
 }
 

@@ -20,7 +20,7 @@
     /// Opens the launcher
     Launcher: "cosmic-launcher",
     /// Locks the screen
-    LockScreen: "loginctl lock-session",
+    LockScreen: "/usr/libexec/eon-lock-screen",
     /// Mutes the active output device
     Mute: "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
     /// Mutes the active microphone

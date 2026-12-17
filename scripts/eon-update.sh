@@ -20,6 +20,8 @@ CHECK_ONLY=0
 SKIP_APK=0
 SKIP_FLATPAK=0
 SKIP_APPLETS=0
+SKIP_COMP=0
+BUILD_COMP=0
 NO_RESTART=0
 FORCE=0
 PAUSE_END=0
@@ -40,6 +42,8 @@ Options:
   --no-apk                  Skip Alpine apk package upgrade
   --no-flatpak              Skip Flatpak application updates
   --no-applets              Skip updating eon-applet-hub / eon-applet-drawer
+  --no-compositor           Skip updating patched cosmic-comp compositor
+  --build-compositor        Compile patched cosmic-comp locally if prebuilt OTA bundle is unavailable
   --no-restart              Do not reload cosmic-panel after updating
   --pause                   Wait for Enter before exiting (used by desktop shortcut)
   --force                   Re-sync GitHub snapshot even if commit matches state,
@@ -86,6 +90,14 @@ while [ $# -gt 0 ]; do
             ;;
         --no-applets)
             SKIP_APPLETS=1
+            shift
+            ;;
+        --no-compositor)
+            SKIP_COMP=1
+            shift
+            ;;
+        --build-compositor)
+            BUILD_COMP=1
             shift
             ;;
         --no-restart)
@@ -161,6 +173,8 @@ if [ "$CHECK_ONLY" -eq 0 ] && [ "$FORCE" -ne 1 ] && [ "$(id -u)" -ne 0 ]; then
     [ "$SKIP_APK" -eq 1 ] && set -- "$@" --no-apk
     [ "$SKIP_FLATPAK" -eq 1 ] && set -- "$@" --no-flatpak
     [ "$SKIP_APPLETS" -eq 1 ] && set -- "$@" --no-applets
+    [ "$SKIP_COMP" -eq 1 ] && set -- "$@" --no-compositor
+    [ "$BUILD_COMP" -eq 1 ] && set -- "$@" --build-compositor
     [ "$NO_RESTART" -eq 1 ] && set -- "$@" --no-restart
     [ "$PAUSE_END" -eq 1 ] && set -- "$@" --pause
     [ -n "$APPLETS_FROM_DIR" ] && set -- "$@" --applets-from-dir "$APPLETS_FROM_DIR"
@@ -171,6 +185,8 @@ load_state() {
     EON_REPO_SHA=""
     EON_APPLETS_HASH=""
     EON_WANTED_APPLETS_HASH=""
+    EON_COMP_HASH=""
+    EON_WANTED_COMP_HASH=""
     EON_CONFIG_HASH=""
     if [ -f "$STATE_FILE" ]; then
         # shellcheck disable=SC1090
@@ -184,6 +200,8 @@ save_state() {
 EON_REPO_SHA='${EON_REPO_SHA}'
 EON_APPLETS_HASH='${EON_APPLETS_HASH}'
 EON_WANTED_APPLETS_HASH='${EON_WANTED_APPLETS_HASH}'
+EON_COMP_HASH='${EON_COMP_HASH}'
+EON_WANTED_COMP_HASH='${EON_WANTED_COMP_HASH}'
 EON_CONFIG_HASH='${EON_CONFIG_HASH}'
 EON_LAST_SYNC='$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo unknown)'
 EOF
@@ -227,6 +245,13 @@ compute_applets_hash() {
                 printf '%s\n' assets/eon-apps-button.png
             } | LC_ALL=C sort | xargs sha256sum | sha256sum | awk '{print $1}'
         )
+    fi
+}
+
+compute_comp_hash() {
+    root_dir="$1"
+    if [ -f "${root_dir}/patches/cosmic-comp-smooth-animations.patch" ]; then
+        sha256sum "${root_dir}/patches/cosmic-comp-smooth-animations.patch" | awk '{print $1}'
     fi
 }
 
@@ -304,6 +329,77 @@ install_prebuilt_ota_applets() {
     return 0
 }
 
+install_prebuilt_ota_comp() {
+    expected_hash="$1"
+    comp_dir="${WORK_DIR}/ota-comp"
+    mkdir -p "$comp_dir"
+    base_dl="https://github.com/${REPO_SLUG}/releases/download/ota-latest"
+
+    log "Checking prebuilt musl cosmic-comp bundle (ota-latest)..."
+    curl -fsSL --connect-timeout 8 --max-time 180 \
+        "${base_dl}/eon-cosmic-comp-x86_64-musl.tar.gz" -o "${comp_dir}/comp.tar.gz" || return 1
+    curl -fsSL --connect-timeout 8 --max-time 30 \
+        "${base_dl}/eon-cosmic-comp-x86_64-musl.tar.gz.sha256" -o "${comp_dir}/comp.sha256" || return 1
+
+    expected_tar_sha="$(awk 'NR==1{print $1}' "${comp_dir}/comp.sha256")"
+    actual_tar_sha="$(sha256sum "${comp_dir}/comp.tar.gz" | awk '{print $1}')"
+    if [ -z "$expected_tar_sha" ] || [ "$expected_tar_sha" != "$actual_tar_sha" ]; then
+        log "OTA cosmic-comp tarball SHA-256 verification failed."
+        return 1
+    fi
+
+    mkdir -p "${comp_dir}/unpack"
+    tar -xzf "${comp_dir}/comp.tar.gz" -C "${comp_dir}/unpack" || return 1
+    if [ ! -f "${comp_dir}/unpack/cosmic-comp" ]; then
+        return 1
+    fi
+    if ! check_not_glibc_binary "${comp_dir}/unpack/cosmic-comp"; then
+        log "Rejected non-musl OTA cosmic-comp binary."
+        return 1
+    fi
+
+    if [ -n "$expected_hash" ] && [ -f "${comp_dir}/unpack/comp-patch.sha256" ]; then
+        bundle_hash="$(tr -d '[:space:]' < "${comp_dir}/unpack/comp-patch.sha256")"
+        if [ "$bundle_hash" != "$expected_hash" ]; then
+            log "Prebuilt cosmic-comp bundle is from an older patch (${bundle_hash}; want ${expected_hash})."
+            return 2
+        fi
+    fi
+
+    mkdir -p /usr/local/bin
+    install -m 0755 "${comp_dir}/unpack/cosmic-comp" /usr/local/bin/cosmic-comp.new
+    mv -f /usr/local/bin/cosmic-comp.new /usr/local/bin/cosmic-comp
+    return 0
+}
+
+build_patched_comp_local() {
+    patch_file="$1"
+    [ -f "$patch_file" ] || return 1
+    log "Compiling patched cosmic-comp (epoch-1.12.0) locally..."
+    apk add --no-cache --virtual .eon-comp-ota-build \
+        cargo rust pkgconf git patch musl-dev \
+        libdisplay-info-dev mesa-dev libdrm-dev libinput-dev pixman-dev \
+        seatd-dev eudev-dev libxkbcommon-dev wayland-dev dbus-dev expat-dev || return 1
+
+    comp_build="${WORK_DIR}/comp-build"
+    mkdir -p "$comp_build"
+    rc=0
+    (
+        set -eu
+        git clone --depth 1 --branch epoch-1.12.0 https://github.com/pop-os/cosmic-comp.git "${comp_build}/src"
+        cd "${comp_build}/src"
+        patch -p1 -i "$patch_file"
+        CARGO_HOME="${comp_build}/cargo" \
+        CARGO_NET_GIT_FETCH_WITH_CLI=true \
+            cargo build --release --no-default-features --features logind
+        mkdir -p /usr/local/bin
+        install -m 0755 "${comp_build}/src/target/release/cosmic-comp" /usr/local/bin/cosmic-comp.new
+        mv -f /usr/local/bin/cosmic-comp.new /usr/local/bin/cosmic-comp
+    ) || rc=$?
+    apk del .eon-comp-ota-build >/dev/null 2>&1 || true
+    return "$rc"
+}
+
 sync_managed_cosmic_files() {
     src_cfg="$1"
     [ -d "$src_cfg" ] || return 0
@@ -330,6 +426,7 @@ sync_managed_cosmic_files() {
         com.system76.CosmicTheme.Light/v2/cursor_theme
         com.system76.CosmicTheme.Light.Builder/v2/cursor_theme
         com.system76.CosmicSettings.Shortcuts/v1/custom
+        com.system76.CosmicSettings.Shortcuts/v1/system_actions
     "
     for home_dir in /home/*; do
         [ -d "${home_dir}/.config/cosmic" ] || continue
@@ -463,6 +560,33 @@ EOF_LOCK_SHIM
         chmod 0755 /usr/libexec/eon-shims/cosmic-greeter
         ln -sfn /usr/libexec/eon-shims/cosmic-greeter /usr/local/bin/cosmic-greeter
 
+        cat > /usr/libexec/eon-lock-screen <<'EOF_LOCK_TRIGGER'
+#!/bin/sh
+# Eon OS session lock trigger (used by Super+Escape & Control Center Lock button):
+# wakes resident eon-greeter --locker via SIGUSR1, or locks directly via Gtk4SessionLock,
+# falling back cleanly to loginctl lock-session.
+if pgrep -u "$(id -u)" -f '/usr/libexec/eon-greeter --locker' >/dev/null 2>&1; then
+    pkill -USR1 -u "$(id -u)" -f '/usr/libexec/eon-greeter --locker' >/dev/null 2>&1 && exit 0
+fi
+LAYER_SHELL_LIB=""
+for _cand in /usr/lib/libgtk4-layer-shell.so.0 /usr/lib/libgtk4-layer-shell.so; do
+    if [ -r "$_cand" ]; then
+        LAYER_SHELL_LIB="$_cand"
+        break
+    fi
+done
+if [ -x /usr/libexec/eon-greeter ] \
+   && [ -n "$LAYER_SHELL_LIB" ] \
+   && [ -r /usr/lib/girepository-1.0/Gtk4SessionLock-1.0.typelib ]; then
+    export GDK_BACKEND=wayland
+    export GTK_THEME="Adwaita:dark"
+    export LD_PRELOAD="${LAYER_SHELL_LIB}${LD_PRELOAD:+:$LD_PRELOAD}"
+    exec /usr/libexec/eon-greeter --lock-now
+fi
+exec loginctl lock-session
+EOF_LOCK_TRIGGER
+        chmod 0755 /usr/libexec/eon-lock-screen
+
         if [ -f /usr/libexec/eon-start-cosmic ] && ! grep -q '/usr/libexec/eon-shims' /usr/libexec/eon-start-cosmic; then
             awk '
                 /exec \/usr\/bin\/start-cosmic/ {
@@ -495,6 +619,10 @@ EOF_LOCK_SHIM
     if [ -d "${src}/wallpapers" ]; then
         mkdir -p /usr/share/backgrounds/eon
         cp -af "${src}/wallpapers/." /usr/share/backgrounds/eon/
+    fi
+    # Remove legacy /usr/share/backgrounds/cosmic symlink so Settings doesn't list every wallpaper twice.
+    if [ -L /usr/share/backgrounds/cosmic ]; then
+        rm -f /usr/share/backgrounds/cosmic
     fi
 
     if [ -f "${src}/config/cosmic/com.system76.CosmicComp/v1/cursor_size" ] && [ ! -d /usr/share/icons/breeze_cursors/cursors ]; then
@@ -789,9 +917,14 @@ if remote_sha="$(fetch_remote_sha)"; then
 
             new_cfg_hash="$(compute_config_hash "$SRC_DIR")"
             new_app_hash="$(compute_applets_hash "$SRC_DIR")"
+            new_comp_hash="$(compute_comp_hash "$SRC_DIR")"
 
             log "Syncing Eon OS system scripts, desktop files, icons, and COSMIC presets..."
             sync_system_files_from_repo "$SRC_DIR"
+            if [ -f "${SRC_DIR}/patches/cosmic-comp-smooth-animations.patch" ]; then
+                mkdir -p /usr/share/eon/patches
+                install -m 0644 "${SRC_DIR}/patches/cosmic-comp-smooth-animations.patch" /usr/share/eon/patches/cosmic-comp-smooth-animations.patch
+            fi
             if [ "$new_cfg_hash" != "$EON_CONFIG_HASH" ]; then
                 NEED_PANEL_RELOAD=1
                 UPDATED_ITEMS="${UPDATED_ITEMS} configs"
@@ -801,6 +934,7 @@ if remote_sha="$(fetch_remote_sha)"; then
             EON_REPO_SHA="$remote_sha"
             EON_CONFIG_HASH="$new_cfg_hash"
             EON_WANTED_APPLETS_HASH="$new_app_hash"
+            [ -n "$new_comp_hash" ] && EON_WANTED_COMP_HASH="$new_comp_hash"
             save_state
         else
             log "Failed to download GitHub archive; continuing with package checks."
@@ -829,6 +963,28 @@ if remote_sha="$(fetch_remote_sha)"; then
             else
                 log "Prebuilt OTA bundle not yet ready for commit ${remote_sha}; keeping pending until CI completes."
                 notify_desktop "Eon OS Update Ready" "Оновлення коду віджетів доступне. Запустіть eon-update або дочекайтесь OTA-збірки."
+            fi
+        fi
+    fi
+
+    if [ "$SKIP_COMP" -eq 0 ] && [ -n "$EON_WANTED_COMP_HASH" ]; then
+        if [ "$EON_WANTED_COMP_HASH" != "$EON_COMP_HASH" ] || [ ! -x /usr/local/bin/cosmic-comp ] || [ "$FORCE" -eq 1 ]; then
+            comp_rc=0
+            install_prebuilt_ota_comp "$EON_WANTED_COMP_HASH" || comp_rc=$?
+            if [ "$comp_rc" -eq 0 ]; then
+                EON_COMP_HASH="$EON_WANTED_COMP_HASH"
+                NEED_REBOOT=1
+                UPDATED_ITEMS="${UPDATED_ITEMS} cosmic-comp"
+                save_state
+            elif [ "$BUILD_COMP" -eq 1 ] && [ -f /usr/share/eon/patches/cosmic-comp-smooth-animations.patch ]; then
+                if build_patched_comp_local /usr/share/eon/patches/cosmic-comp-smooth-animations.patch; then
+                    EON_COMP_HASH="$EON_WANTED_COMP_HASH"
+                    NEED_REBOOT=1
+                    UPDATED_ITEMS="${UPDATED_ITEMS} cosmic-comp(built)"
+                    save_state
+                fi
+            else
+                log "Prebuilt patched cosmic-comp OTA bundle not yet available (use --build-compositor to compile locally)."
             fi
         fi
     fi
@@ -879,6 +1035,18 @@ if [ "$NEED_PANEL_RELOAD" -eq 1 ] && [ "$NO_RESTART" -eq 0 ] && command -v pkill
         log "Restarting cosmic-panel to apply updated applets and sizing..."
         pkill -x cosmic-panel || true
     fi
+fi
+
+# Replace any in-session stock cosmic-greeter locker daemon with eon-greeter --locker.
+if [ "$NO_RESTART" -eq 0 ] && [ -L /usr/local/bin/cosmic-greeter ] && command -v pkill >/dev/null 2>&1; then
+    for _home in /home/*; do
+        [ -d "$_home" ] || continue
+        _u="$(basename "$_home")"
+        if pgrep -u "$_u" -x cosmic-greeter >/dev/null 2>&1; then
+            log "Reloading in-session locker for ${_u} to switch to eon-greeter..."
+            pkill -u "$_u" -x cosmic-greeter || true
+        fi
+    done
 fi
 
 if [ -n "$UPDATED_ITEMS" ]; then

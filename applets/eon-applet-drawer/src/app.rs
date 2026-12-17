@@ -414,16 +414,16 @@ fn lerp_color(a: Color, b: Color, t: f32) -> Color {
 
 fn app_grid_tile<'a>(app: &'a AppEntry, idx: usize, alpha: f32) -> Element<'a, Message> {
     let icon_widget: Element<'a, Message> = if let Some(path) = &app.icon_path {
-        icon::icon(icon::from_path(path.clone())).size(40).into()
+        icon::icon(icon::from_path(path.clone())).size(44).into()
     } else {
-        icon::from_name(app.icon.as_str()).size(40).into()
+        icon::from_name(app.icon.as_str()).size(44).into()
     };
 
     let icon_badge = container(icon_widget)
-        .width(Length::Fixed(48.0))
-        .height(Length::Fixed(48.0))
-        .center_x(Length::Fixed(48.0))
-        .center_y(Length::Fixed(48.0));
+        .width(Length::Fixed(52.0))
+        .height(Length::Fixed(52.0))
+        .center_x(Length::Fixed(52.0))
+        .center_y(Length::Fixed(52.0));
 
     let tile_content = column![
         icon_badge,

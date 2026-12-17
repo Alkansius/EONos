@@ -259,6 +259,33 @@ EOF
 chmod 0755 "${ROOTFS}/usr/libexec/eon-shims/cosmic-greeter"
 ln -sfn /usr/libexec/eon-shims/cosmic-greeter "${ROOTFS}/usr/local/bin/cosmic-greeter"
 
+cat > "${ROOTFS}/usr/libexec/eon-lock-screen" <<'EOF'
+#!/bin/sh
+# Eon OS session lock trigger (used by Super+Escape & Control Center Lock button):
+# wakes resident eon-greeter --locker via SIGUSR1, or locks directly via Gtk4SessionLock,
+# falling back cleanly to loginctl lock-session.
+if pgrep -u "$(id -u)" -f '/usr/libexec/eon-greeter --locker' >/dev/null 2>&1; then
+    pkill -USR1 -u "$(id -u)" -f '/usr/libexec/eon-greeter --locker' >/dev/null 2>&1 && exit 0
+fi
+LAYER_SHELL_LIB=""
+for _cand in /usr/lib/libgtk4-layer-shell.so.0 /usr/lib/libgtk4-layer-shell.so; do
+    if [ -r "$_cand" ]; then
+        LAYER_SHELL_LIB="$_cand"
+        break
+    fi
+done
+if [ -x /usr/libexec/eon-greeter ] \
+   && [ -n "$LAYER_SHELL_LIB" ] \
+   && [ -r /usr/lib/girepository-1.0/Gtk4SessionLock-1.0.typelib ]; then
+    export GDK_BACKEND=wayland
+    export GTK_THEME="Adwaita:dark"
+    export LD_PRELOAD="${LAYER_SHELL_LIB}${LD_PRELOAD:+:$LD_PRELOAD}"
+    exec /usr/libexec/eon-greeter --lock-now
+fi
+exec loginctl lock-session
+EOF
+chmod 0755 "${ROOTFS}/usr/libexec/eon-lock-screen"
+
 cat > "${ROOTFS}/usr/libexec/eon-cosmic-greeter-start" <<'EOF'
 #!/bin/sh
 # Eon OS Wayland greeter wrapper: launches custom GTK4 eon-greeter inside Cage
@@ -455,8 +482,8 @@ for src_wp in "${WALLPAPER_FILES[@]}"; do
     fi
 done
 
-# Point COSMIC's default background directory to Eon OS wallpapers.
-ln -sfn /usr/share/backgrounds/eon "${ROOTFS}/usr/share/backgrounds/cosmic"
+# Keep wallpapers only in /usr/share/backgrounds/eon so COSMIC Settings
+# (which scans /usr/share/backgrounds recursively) does not display duplicates.
 
 COSMIC_CFG_SRC="${PROJECT_DIR}/config/cosmic"
 [ -d "$COSMIC_CFG_SRC" ] || die "Missing COSMIC preset directory: ${COSMIC_CFG_SRC}"
