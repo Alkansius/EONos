@@ -8,33 +8,66 @@
       nav_about: "Про систему",
       nav_gallery: "Галерея і стек",
       nav_devices: "Пристрої і Roadmap",
+      nav_support: "Підтримати",
       nav_community: "Спільнота",
       cta_get: "Get Eon OS",
       cta_get_iso: "Get Eon OS · ISO",
       cta_source: "Код на GitHub ★",
-      hero_pill: "Майбутня ОС · У розробці · Alpine 3.25 · Eon COSMIC",
+      cta_support_short: "Підтримати",
+      hero_pill: "У розробці · Alpine 3.25 · Eon COSMIC",
       hero_t1: "Швидкий. Мінімалістичний.",
       hero_t2: "Чистий Eon COSMIC.",
-      hero_subtitle: "Майбутня операційна система в активній розробці на базі Alpine Linux 3.25 (musl) та OpenRC з ядром Linux 7.3, тихим стартом Limine + Plymouth, графікою AMD/Intel і власними Rust-віджетами панелі в середовищі Eon COSMIC.",
+      hero_subtitle: "Легка модульна Linux-система на базі Alpine Linux 3.25 (musl) та OpenRC з ядром Linux 7.3, кастомним екраном входу й блокування eon-greeter, плавними анімаціями та власними Rust-віджетами панелі.",
       chip1_v: "Alpine 3.25 · musl",
       chip1_k: "без systemd",
+      chip1_m: "~908 МБ RAM у роботі",
       chip2_v: "Linux 7.3",
       chip2_k: "AMD + Intel VA-API",
+      chip2_m: "Vulkan і драйвери з коробки",
       chip3_v: "Eon COSMIC · Rust",
       chip3_k: "libcosmic + iced",
+      chip3_m: "60fps анімації та плавний драг",
       chip4_v: "від 4 ГБ RAM",
       chip4_k: "8+ ГБ рекомендовано",
+      chip4_m: "OTA-оновлення через eon-update",
       about_kicker: "Про систему",
-      about_title: "Модульна легкість без зайвого",
-      about_desc: "Побудована з трьох прозорих шарів збірки: без systemd, із миттєвим керуванням службами через OpenRC, апаратним прискоренням та кастомною лівою панеллю на Rust.",
+      about_title: "Модульна легкість у кожній деталі",
+      about_desc: "Побудована з прозорих шарів без systemd: миттєвий OpenRC, власні Rust-аплети, кастомний екран входу й блокування та плавні анімації композитора.",
       p1_title: "Alpine Linux 3.25 + OpenRC",
-      p1_desc: "Компактний userspace на musl libc, швидкий старт без systemd, підтримка Flatpak (Flathub) та чиста файлова база.",
+      p1_desc: "Компактний userspace на musl libc, швидкий старт без systemd, підтримка Flatpak (Flathub), PWA-вебдодатків і чиста файлова база.",
       p2_title: "Eon COSMIC + Rust-віджети",
-      p2_desc: "Власні аплети на libcosmic: верхнє тризонне кільце телеметрії з центром керування та нижнє 4-колонкове меню програм із миттєвим пошуком.",
+      p2_desc: "Власні аплети на libcosmic: тризонне кільце телеметрії з анімованим центром керування та 4-колонкове меню програм із живим пошуком.",
       p3_title: "Драйвери й живлення з коробки",
-      p3_desc: "Повна підтримка AMD і Intel GPU (Vulkan + VA-API), батарея й профілі через upower + power-profiles-daemon та диски udisks2 + gvfs.",
-      p4_title: "Фірмовий стиль і інсталятор",
-      p4_desc: "Іконпаки Fluent та OneUI4-Icons, шрифт Inter, тихий Limine BIOS/UEFI + Plymouth і нативний GTK4-інсталятор на диск.",
+      p3_desc: "Повна підтримка AMD і Intel GPU, профілі живлення через upower + power-profiles-daemon, ZRAM та автопідключення дисків udisks2 + gvfs.",
+      p4_title: "Фірмовий Greeter і інсталятор",
+      p4_desc: "Стилізований GTK4-екран входу й блокування eon-greeter, іконки Fluent + OneUI4, шрифт Inter, тихий Limine + Plymouth та GTK4-інсталятор.",
+      p5_title: "Плавність рівня GNOME",
+      p5_desc: "Плавна поява й масштабування вікон, демпфоване перетягування без ривків у cosmic-comp та 60fps-анімації контрольної панелі й меню програм.",
+      about_card1_t: "Мультизадачність і робочі простори",
+      about_card1_s: "Тайлінг, швидкий огляд по Super та чисті нативні вікна",
+      about_card2_t: "Мінімальне споживання ресурсів",
+      about_card2_s: "Комфортна робота навіть на 4 ГБ RAM і базових ноутбуках",
+      dev_lbl_phone: "Мобільний концепт Eon-Shell",
+      dev_lbl_tablet: "Планшетний форм-фактор",
+      dev_lbl_companion: "Єдина екосистема в дорозі",
+      sup_kicker: "Підтримка та зв'язок",
+      sup_title: "Підтримати проєкт Eon OS",
+      sup_desc: "Eon OS створюється незалежно й відкрито. Будь-яка підтримка допомагає розвивати систему швидше, тестувати нове залізо та випускати регулярні оновлення.",
+      sup_badge_mono: "Monobank · Пряма підтримка",
+      sup_donate_h: "Підтримати розробку на Монобанку",
+      sup_donate_p: "Можна закинути будь-яку суму напряму в банку Monobank або переказати за номером картки нижче. Дякую кожному, хто допомагає проєкту жити й рости!",
+      sup_mono_btn: "Відкрити Монобанку",
+      sup_card_lbl: "Картка Monobank",
+      sup_iban_lbl: "IBAN · Отримувач:",
+      sup_badge_contact: "Прямий зв'язок",
+      sup_contact_h: "Зв’язатися зі мною",
+      sup_contact_p: "Є ідеї, пропозиції щодо співпраці, баги або питання по збірці Eon OS? Пиши напряму на пошту або в Telegram.",
+      sup_open_btn: "Написати",
+      sup_join_btn: "Перейти",
+      sup_tg_author: "Telegram (автор)",
+      sup_tg_support: "Telegram · Підтримка Eon OS",
+      cm_tg_support: "Telegram Підтримка",
+      fl_mono: "Монобанка (Донат)",
       hero_v1: "Центр керування",
       hero_v2: "fastfetch + htop",
       hero_v3: "Простори й крамниця",
@@ -62,13 +95,13 @@
       s_base_k: "База та Init",
       s_base_v: "Alpine Linux 3.25 · musl · OpenRC",
       s_kern_k: "Ядро Linux",
-      s_de_k: "Робоче середовище",
-      s_de_v: "Eon COSMIC (Wayland) · cosmic-greeter",
+      s_de_k: "Середовище та вхід",
+      s_de_v: "Eon COSMIC (Wayland) · eon-greeter",
       s_applets_k: "Панельні віджети",
       s_power_k: "Живлення і диски",
       s_ram_k: "Пам'ять (RAM)",
       s_ram_v: "від 4 ГБ RAM (8+ ГБ рекомендовано)",
-      s_boot_k: "Завантажувач",
+      s_boot_k: "Завантажувач і OTA",
       build_cmd1_lbl: "Клонування і збірка Live ISO",
       build_cmd2_lbl: "Швидкий тест образу в QEMU (UEFI + KVM)",
       copy_btn: "Копіювати",
@@ -127,33 +160,66 @@
       nav_about: "About",
       nav_gallery: "Gallery & Stack",
       nav_devices: "Devices & Roadmap",
+      nav_support: "Support",
       nav_community: "Community",
       cta_get: "Get Eon OS",
       cta_get_iso: "Get Eon OS · ISO",
       cta_source: "GitHub ★",
-      hero_pill: "Upcoming OS · In Development · Alpine 3.25 · Eon COSMIC",
+      cta_support_short: "Support",
+      hero_pill: "In Development · Alpine 3.25 · Eon COSMIC",
       hero_t1: "Fast. Minimal.",
       hero_t2: "Pure Eon COSMIC.",
-      hero_subtitle: "An upcoming operating system in active development, built on Alpine Linux 3.25 (musl) and OpenRC with Linux 7.3, silent Limine + Plymouth boot, out-of-the-box AMD/Intel GPU acceleration, and custom Rust panel applets.",
+      hero_subtitle: "A lightweight, modular Linux OS built on Alpine Linux 3.25 (musl) and OpenRC with Linux 7.3, custom GTK4 eon-greeter login & lock screen, smooth animations, and custom Rust panel applets.",
       chip1_v: "Alpine 3.25 · musl",
       chip1_k: "systemd-free",
+      chip1_m: "~908 MB RAM in use",
       chip2_v: "Linux 7.3",
       chip2_k: "AMD + Intel VA-API",
+      chip2_m: "Vulkan & drivers out of the box",
       chip3_v: "Eon COSMIC · Rust",
       chip3_k: "libcosmic + iced",
+      chip3_m: "60fps animations & smooth drag",
       chip4_v: "4 GB RAM min",
       chip4_k: "8+ GB recommended",
+      chip4_m: "OTA updates via eon-update",
       about_kicker: "About the OS",
-      about_title: "Modular Speed Without Bloat",
-      about_desc: "Built from three transparent layers: no systemd, instant service orchestration via OpenRC, hardware video acceleration, and a custom Rust-powered left dock.",
+      about_title: "Modular Speed in Every Detail",
+      about_desc: "Built from transparent layers without systemd: instant OpenRC, custom Rust applets, a bespoke login & lock screen, and fluid compositor animations.",
       p1_title: "Alpine Linux 3.25 + OpenRC",
-      p1_desc: "Lean musl libc userspace, rapid OpenRC service startup without systemd overhead, Flatpak (Flathub) integration, and clean rootfs layout.",
+      p1_desc: "Lean musl libc userspace, rapid OpenRC startup without systemd overhead, Flatpak (Flathub), PWA web apps, and a clean rootfs.",
       p2_title: "Eon COSMIC + Rust Applets",
-      p2_desc: "Purpose-built libcosmic applets: a top 3-zone telemetry ring with quick settings hub and a bottom 4-column app drawer with live search.",
+      p2_desc: "Purpose-built libcosmic applets: a 3-zone telemetry ring with an animated Control Center and a 4-column app drawer with live search.",
       p3_title: "Drivers & Power Ready",
-      p3_desc: "Full AMD & Intel GPU support (Vulkan + VA-API), battery and power profiles via upower + power-profiles-daemon, and external storage with udisks2 + gvfs.",
-      p4_title: "Signature Look & Installer",
-      p4_desc: "Preinstalled Fluent & OneUI4 icon packs, Inter typography, silent BIOS/UEFI Limine + Plymouth boot, and a native GTK4 disk installer.",
+      p3_desc: "Full AMD & Intel GPU support, power profiles via upower + power-profiles-daemon, ZRAM, and external storage with udisks2 + gvfs.",
+      p4_title: "Custom Greeter & Installer",
+      p4_desc: "Custom GTK4 eon-greeter for login and lock screen, Fluent & OneUI4 icons, Inter typography, silent Limine + Plymouth, and a native GTK4 installer.",
+      p5_title: "GNOME-Level Smoothness",
+      p5_desc: "Smooth window open fade & scale, damped zero-jitter window dragging in cosmic-comp, and 60fps Control Center & App Drawer animations.",
+      about_card1_t: "Multitasking & Workspaces",
+      about_card1_s: "Tiling, instant Super overview, and clean native windows",
+      about_card2_t: "Minimal Resource Footprint",
+      about_card2_s: "Snappy everyday performance even on 4 GB RAM laptops",
+      dev_lbl_phone: "Eon-Shell Mobile Concept",
+      dev_lbl_tablet: "Tablet Form Factor",
+      dev_lbl_companion: "Unified Ecosystem on the Go",
+      sup_kicker: "Support & Contact",
+      sup_title: "Support the Eon OS Project",
+      sup_desc: "Eon OS is built independently in the open. Any contribution helps fund test hardware, accelerate development, and ship regular updates.",
+      sup_badge_mono: "Monobank · Direct Support",
+      sup_donate_h: "Support Development via Monobank",
+      sup_donate_p: "You can donate any amount directly to the Monobank jar or transfer using the card number below. Thank you for helping Eon OS grow!",
+      sup_mono_btn: "Open Monobank Jar",
+      sup_card_lbl: "Monobank Card",
+      sup_iban_lbl: "IBAN · Recipient:",
+      sup_badge_contact: "Direct Contact",
+      sup_contact_h: "Get in Touch",
+      sup_contact_p: "Have ideas, partnership inquiries, bug reports, or questions about Eon OS? Reach out directly via Gmail or Telegram.",
+      sup_open_btn: "Message",
+      sup_join_btn: "Join",
+      sup_tg_author: "Telegram (Author)",
+      sup_tg_support: "Telegram · Eon OS Support",
+      cm_tg_support: "Telegram Support",
+      fl_mono: "Monobank (Donate)",
       hero_v1: "Control Center",
       hero_v2: "fastfetch + htop",
       hero_v3: "Workspaces & Store",
@@ -181,13 +247,13 @@
       s_base_k: "Base & Init",
       s_base_v: "Alpine Linux 3.25 · musl · OpenRC",
       s_kern_k: "Linux Kernel",
-      s_de_k: "Desktop Environment",
-      s_de_v: "Eon COSMIC (Wayland) · cosmic-greeter",
+      s_de_k: "Desktop & Login",
+      s_de_v: "Eon COSMIC (Wayland) · eon-greeter",
       s_applets_k: "Panel Applets",
       s_power_k: "Power & Storage",
       s_ram_k: "Memory (RAM)",
       s_ram_v: "4 GB RAM min (8+ GB recommended)",
-      s_boot_k: "Bootloader",
+      s_boot_k: "Bootloader & OTA",
       build_cmd1_lbl: "Clone & Build Live ISO",
       build_cmd2_lbl: "Quick QEMU Preview (UEFI + KVM)",
       copy_btn: "Copy",
@@ -265,6 +331,7 @@
   }
 
   let currentLang = "uk";
+  let currentTheme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
   let latestReleaseTag = null;
   let activeLightboxKey = null;
   let lightboxGalleryMode = false;
@@ -439,6 +506,27 @@
       syncUrlLang(btn.dataset.lang);
     });
   });
+
+  // Dark / Light theme toggle
+  function applyTheme(theme) {
+    currentTheme = theme === "light" ? "light" : "dark";
+    document.documentElement.dataset.theme = currentTheme;
+    document.querySelectorAll(".theme-toggle").forEach((btn) => {
+      btn.setAttribute("aria-pressed", currentTheme === "light" ? "true" : "false");
+    });
+    try {
+      localStorage.setItem("eon-site-theme", currentTheme);
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+
+  document.querySelectorAll(".theme-toggle").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      applyTheme(currentTheme === "light" ? "dark" : "light");
+    });
+  });
+  applyTheme(currentTheme);
 
   // Mobile navigation drawer
   const menuToggle = document.getElementById("menuToggle");
@@ -667,6 +755,15 @@
   });
 
   renderGallery();
+
+  // Subtle cursor spotlight tracking on Bento tiles
+  document.querySelectorAll(".bento-tile").forEach((tile) => {
+    tile.addEventListener("pointermove", (e) => {
+      const rect = tile.getBoundingClientRect();
+      tile.style.setProperty("--mx", `${e.clientX - rect.left}px`);
+      tile.style.setProperty("--my", `${e.clientY - rect.top}px`);
+    });
+  });
 
   // Smooth reveal on scroll
   document.documentElement.classList.add("js-ready");

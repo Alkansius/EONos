@@ -12,12 +12,16 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    (function(){try{var p=new URLSearchParams(location.search).get("theme");var s=p==="light"||p==="dark"?p:localStorage.getItem("eon-site-theme");if(s==="light"||s==="dark")document.documentElement.dataset.theme=s;}catch(e){}})();
+  </script>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <div class="page-bg" aria-hidden="true"></div>
+  <div class="page-grid-overlay" aria-hidden="true"></div>
 
-  <!-- Top Navigation Header matching Figma 98:2903 + 98:2904 -->
+  <!-- Floating Glass Header -->
   <header class="site-header">
     <div class="header-inner">
       <a href="#top" class="brand" aria-label="Eon OS home">
@@ -34,10 +38,26 @@
         <a href="#about" data-i18n="nav_about">Про систему</a>
         <a href="#gallery" data-i18n="nav_gallery">Галерея і стек</a>
         <a href="#devices" data-i18n="nav_devices">Пристрої і Roadmap</a>
+        <a href="#support" data-i18n="nav_support">Підтримати</a>
         <a href="#community" data-i18n="nav_community">Спільнота</a>
       </nav>
 
       <div class="header-actions">
+        <button
+          type="button"
+          class="theme-toggle"
+          id="headerThemeToggle"
+          aria-label="Toggle color theme"
+          title="Dark / Light theme"
+        >
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.9"/>
+            <path d="M12 2.5v2.2M12 19.3v2.2M4.7 4.7l1.6 1.6M17.7 17.7l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.7 19.3l1.6-1.6M17.7 6.3l1.6-1.6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M20.2 14.6A8.5 8.5 0 0 1 9.4 3.8a8.5 8.5 0 1 0 10.8 10.8Z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
+          </svg>
+        </button>
         <div class="lang-switch" role="group" aria-label="Language switch">
           <button type="button" class="lang-btn active" data-lang="uk">UA</button>
           <button type="button" class="lang-btn" data-lang="en">EN</button>
@@ -77,6 +97,7 @@
       <a href="#about" data-i18n="nav_about">Про систему</a>
       <a href="#gallery" data-i18n="nav_gallery">Галерея і стек</a>
       <a href="#devices" data-i18n="nav_devices">Пристрої і Roadmap</a>
+      <a href="#support" data-i18n="nav_support">Підтримати</a>
       <a href="#community" data-i18n="nav_community">Спільнота</a>
       <div class="mobile-drawer-actions">
         <a
@@ -97,11 +118,52 @@
     </div>
   </header>
 
-  <main id="top" class="page-stack">
-    <!-- Section 1: Head (Figma 98:2822) -->
-    <section class="glass-card section-head" id="hero">
-      <div class="head-grid">
-        <div class="head-visual">
+  <main id="top" class="bento-shell">
+    <!-- SECTION 1: HERO BENTO -->
+    <section class="bento-section" id="hero" aria-label="Hero overview">
+      <div class="bento-grid bento-hero">
+        <!-- Hero Copy Tile -->
+        <article class="bento-tile tile-hero-copy span-5">
+          <div class="pill-badge">
+            <span class="pill-dot" aria-hidden="true"></span>
+            <span id="releaseBadgeText" data-i18n="hero_pill">У розробці · Alpine 3.25 · Eon COSMIC</span>
+          </div>
+
+          <h1 class="hero-title">
+            <span data-i18n="hero_t1">Швидкий. Мінімалістичний.</span><br />
+            <span class="text-gradient" data-i18n="hero_t2">Чистий Eon COSMIC.</span>
+          </h1>
+
+          <p class="hero-subtitle" data-i18n="hero_subtitle">
+            Легка модульна Linux-система на базі Alpine Linux 3.25 (musl) та OpenRC з ядром Linux 7.3, кастомним екраном входу й блокування eon-greeter, плавними анімаціями та власними Rust-віджетами панелі.
+          </p>
+
+          <div class="cta-row">
+            <a
+              class="btn-primary btn-lg"
+              id="heroDownloadBtn"
+              href="https://github.com/Alkansius/EONos/releases/latest"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-i18n="cta_get_iso"
+            >Get Eon OS · ISO</a>
+            <a
+              class="btn-ghost btn-lg"
+              href="https://github.com/Alkansius/EONos"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-i18n="cta_source"
+            >Код на GitHub ★</a>
+            <a
+              class="btn-subtle btn-lg"
+              href="#support"
+              data-i18n="cta_support_short"
+            >Підтримати</a>
+          </div>
+        </article>
+
+        <!-- Hero Visual Showcase Tile -->
+        <article class="bento-tile tile-hero-media span-7">
           <div class="hero-showcase">
             <button
               type="button"
@@ -124,115 +186,66 @@
               <button type="button" class="hero-switch-btn" role="tab" aria-selected="false" data-hero-idx="2" data-i18n="hero_v3">Простори й крамниця</button>
             </div>
           </div>
-        </div>
+        </article>
 
-        <div class="head-copy">
-          <div class="pill-badge">
-            <span class="pill-dot" aria-hidden="true"></span>
-            <span id="releaseBadgeText" data-i18n="hero_pill">Майбутня ОС · У розробці · Alpine 3.25 · Eon COSMIC</span>
-          </div>
+        <!-- 4 Hero Metric Bento Tiles -->
+        <article class="bento-tile tile-stat span-3">
+          <span class="stat-label" data-i18n="chip1_k">без systemd</span>
+          <strong class="stat-value" data-i18n="chip1_v">Alpine 3.25 · musl</strong>
+          <span class="stat-meta" data-i18n="chip1_m">~908 МБ RAM у роботі</span>
+        </article>
 
-          <h1 class="hero-title">
-            <span data-i18n="hero_t1">Швидкий. Мінімалістичний.</span><br />
-            <span class="text-gradient" data-i18n="hero_t2">Чистий Eon COSMIC.</span>
-          </h1>
+        <article class="bento-tile tile-stat span-3">
+          <span class="stat-label" data-i18n="chip2_k">AMD + Intel VA-API</span>
+          <strong class="stat-value" data-i18n="chip2_v">Linux 7.3</strong>
+          <span class="stat-meta" data-i18n="chip2_m">Vulkan і драйвери з коробки</span>
+        </article>
 
-          <p class="hero-subtitle" data-i18n="hero_subtitle">
-            Майбутня операційна система в активній розробці на базі Alpine Linux 3.25 (musl) та OpenRC з ядром Linux 7.3, тихим стартом Limine + Plymouth, графікою AMD/Intel і власними Rust-віджетами панелі в середовищі Eon COSMIC.
-          </p>
+        <article class="bento-tile tile-stat span-3">
+          <span class="stat-label" data-i18n="chip3_k">libcosmic + iced</span>
+          <strong class="stat-value" data-i18n="chip3_v">Eon COSMIC · Rust</strong>
+          <span class="stat-meta" data-i18n="chip3_m">60fps анімації та плавний драг</span>
+        </article>
 
-          <div class="cta-row">
-            <a
-              class="btn-primary btn-lg"
-              id="heroDownloadBtn"
-              href="https://github.com/Alkansius/EONos/releases/latest"
-              target="_blank"
-              rel="noopener noreferrer"
-              data-i18n="cta_get_iso"
-            >Get Eon OS · ISO</a>
-            <a
-              class="btn-ghost btn-lg"
-              href="https://github.com/Alkansius/EONos"
-              target="_blank"
-              rel="noopener noreferrer"
-              data-i18n="cta_source"
-            >Код на GitHub ★</a>
-          </div>
-
-          <div class="hero-chips">
-            <div class="mini-chip">
-              <strong data-i18n="chip1_v">Alpine 3.25 · musl</strong>
-              <span data-i18n="chip1_k">без systemd</span>
-            </div>
-            <div class="mini-chip">
-              <strong data-i18n="chip2_v">Linux 7.3</strong>
-              <span data-i18n="chip2_k">AMD + Intel VA-API</span>
-            </div>
-            <div class="mini-chip">
-              <strong data-i18n="chip3_v">Eon COSMIC · Rust</strong>
-              <span data-i18n="chip3_k">libcosmic + iced</span>
-            </div>
-            <div class="mini-chip">
-              <strong data-i18n="chip4_v">від 4 ГБ RAM</strong>
-              <span data-i18n="chip4_k">8+ ГБ рекомендовано</span>
-            </div>
-          </div>
-        </div>
+        <article class="bento-tile tile-stat span-3">
+          <span class="stat-label" data-i18n="chip4_k">8+ ГБ рекомендовано</span>
+          <strong class="stat-value" data-i18n="chip4_v">від 4 ГБ RAM</strong>
+          <span class="stat-meta" data-i18n="chip4_m">OTA-оновлення через eon-update</span>
+        </article>
       </div>
     </section>
 
-    <!-- Section 2: About (Figma 98:2836) -->
-    <section class="glass-card section-about reveal" id="about">
-      <div class="section-header-center">
+    <!-- SECTION 2: ARCHITECTURE BENTO -->
+    <section class="bento-section reveal" id="about">
+      <div class="section-heading">
         <span class="kicker" data-i18n="about_kicker">Про систему</span>
-        <h2 data-i18n="about_title">Модульна легкість без зайвого</h2>
+        <h2 data-i18n="about_title">Модульна легкість у кожній деталі</h2>
         <p class="section-desc" data-i18n="about_desc">
-          Побудована з трьох прозорих шарів збірки: без systemd, із миттєвим керуванням службами через OpenRC, апаратним прискоренням та кастомною лівою панеллю на Rust.
+          Побудована з прозорих шарів без systemd: миттєвий OpenRC, власні Rust-аплети, кастомний екран входу й блокування та плавні анімації композитора.
         </p>
       </div>
 
-      <div class="pillars-grid">
-        <article class="pillar-card">
-          <span class="pillar-num">01</span>
+      <div class="bento-grid bento-about">
+        <!-- Feature 01 -->
+        <article class="bento-tile tile-feature span-5">
+          <div class="tile-top-row">
+            <span class="pillar-num">01</span>
+            <span class="tile-tag">OpenRC · musl</span>
+          </div>
           <h3 data-i18n="p1_title">Alpine Linux 3.25 + OpenRC</h3>
-          <p data-i18n="p1_desc">Компактний userspace на musl libc, швидкий старт без systemd, підтримка Flatpak (Flathub) та чиста файлова база.</p>
+          <p data-i18n="p1_desc">Компактний userspace на musl libc, швидкий старт без systemd, підтримка Flatpak (Flathub), PWA-вебдодатків і чиста файлова база.</p>
         </article>
-        <article class="pillar-card">
-          <span class="pillar-num">02</span>
-          <h3 data-i18n="p2_title">Eon COSMIC + Rust-віджети</h3>
-          <p data-i18n="p2_desc">Власні аплети на libcosmic: верхнє тризонне кільце телеметрії з центром керування та нижнє 4-колонкове меню програм із миттєвим пошуком.</p>
-        </article>
-        <article class="pillar-card">
-          <span class="pillar-num">03</span>
-          <h3 data-i18n="p3_title">Драйвери й живлення з коробки</h3>
-          <p data-i18n="p3_desc">Повна підтримка AMD i Intel GPU (Vulkan + VA-API), батарея й профілі через upower + power-profiles-daemon та диски udisks2 + gvfs.</p>
-        </article>
-        <article class="pillar-card">
-          <span class="pillar-num">04</span>
-          <h3 data-i18n="p4_title">Фірмовий стиль і інсталятор</h3>
-          <p data-i18n="p4_desc">Іконпаки Fluent та OneUI4-Icons, шрифт Inter, тихий Limine BIOS/UEFI + Plymouth і нативний GTK4-інсталятор на диск.</p>
-        </article>
-      </div>
 
-      <div class="about-showcases">
-        <button
-          type="button"
-          class="zoomable-frame about-laptop about-laptop-left"
-          data-lightbox-src="assets/showcase/laptop-multitask.png"
-          data-lightbox-key="cap_about_left"
-          aria-label="Zoom Eon Shell multitasking laptop showcase"
-        >
-          <img
-            src="assets/showcase/laptop-multitask.png"
-            alt="Eon OS laptop showing multitasking with fastfetch, htop, Files, and Text Editor"
-          />
-        </button>
-
-        <div class="about-center-note">
-          <span class="about-badge" data-i18n="about_center_badge">Архітектура Eon-Shell</span>
-          <p data-i18n="about_center_text">
-            Ліва панель фіксується намертво: кільце телеметрії зверху розкриває центр керування, живлення й налаштування, а нижня кнопка відкриває 4-колонкову сітку застосунків без візуального шуму.
-          </p>
+        <!-- Feature 02 with Ring Diagram -->
+        <article class="bento-tile tile-feature tile-ring span-7">
+          <div class="tile-ring-copy">
+            <div class="tile-top-row">
+              <span class="pillar-num">02</span>
+              <span class="tile-tag" data-i18n="about_center_badge">Архітектура Eon-Shell</span>
+            </div>
+            <h3 data-i18n="p2_title">Eon COSMIC + Rust-віджети</h3>
+            <p data-i18n="p2_desc">Власні аплети на libcosmic: тризонне кільце телеметрії з анімованим центром керування та 4-колонкове меню програм із живим пошуком.</p>
+          </div>
           <button
             type="button"
             class="zoomable-frame ring-diagram-btn"
@@ -245,31 +258,97 @@
               alt="3-zone telemetry ring legend: Battery, Internet, Devices"
             />
           </button>
-        </div>
+        </article>
 
-        <button
-          type="button"
-          class="zoomable-frame about-laptop about-laptop-right"
-          data-lightbox-src="assets/showcase/laptop-fastfetch.png"
-          data-lightbox-key="cap_about_right"
-          aria-label="Zoom Eon OS fastfetch laptop showcase"
-        >
-          <img
-            src="assets/showcase/laptop-fastfetch.png"
-            alt="Eon OS laptop showing fastfetch system overview on Alpine 3.25 and Eon COSMIC"
-          />
-        </button>
+        <!-- Laptop Visuals Bento Pair -->
+        <article class="bento-tile tile-media-card span-6">
+          <button
+            type="button"
+            class="zoomable-frame laptop-frame"
+            data-lightbox-src="assets/showcase/laptop-multitask.png"
+            data-lightbox-key="cap_about_left"
+            aria-label="Zoom Eon Shell multitasking laptop showcase"
+          >
+            <img
+              src="assets/showcase/laptop-multitask.png"
+              alt="Eon OS laptop showing multitasking with fastfetch, htop, Files, and Text Editor"
+            />
+          </button>
+          <div class="media-card-foot">
+            <span class="media-card-title" data-i18n="about_card1_t">Мультизадачність і робочі простори</span>
+            <span class="media-card-sub" data-i18n="about_card1_s">Тайлінг, швидкий огляд по Super та чисті нативні вікна</span>
+          </div>
+        </article>
+
+        <article class="bento-tile tile-media-card span-6">
+          <button
+            type="button"
+            class="zoomable-frame laptop-frame"
+            data-lightbox-src="assets/showcase/laptop-fastfetch.png"
+            data-lightbox-key="cap_about_right"
+            aria-label="Zoom Eon OS fastfetch laptop showcase"
+          >
+            <img
+              src="assets/showcase/laptop-fastfetch.png"
+              alt="Eon OS laptop showing fastfetch system overview on Alpine 3.25 and Eon COSMIC"
+            />
+          </button>
+          <div class="media-card-foot">
+            <span class="media-card-title" data-i18n="about_card2_t">Мінімальне споживання ресурсів</span>
+            <span class="media-card-sub" data-i18n="about_card2_s">Комфортна робота навіть на 4 ГБ RAM і базових ноутбуках</span>
+          </div>
+        </article>
+
+        <!-- Bottom 3 Feature Tiles -->
+        <article class="bento-tile tile-feature span-4">
+          <div class="tile-top-row">
+            <span class="pillar-num">03</span>
+            <span class="tile-tag">Vulkan · VA-API</span>
+          </div>
+          <h3 data-i18n="p3_title">Драйвери й живлення з коробки</h3>
+          <p data-i18n="p3_desc">Повна підтримка AMD і Intel GPU, профілі живлення через upower + power-profiles-daemon, ZRAM та автопідключення дисків udisks2 + gvfs.</p>
+        </article>
+
+        <article class="bento-tile tile-feature span-4">
+          <div class="tile-top-row">
+            <span class="pillar-num">04</span>
+            <span class="tile-tag">60fps · Smooth</span>
+          </div>
+          <h3 data-i18n="p5_title">Плавність рівня GNOME</h3>
+          <p data-i18n="p5_desc">Плавна поява й масштабування вікон, демпфоване перетягування без ривків у cosmic-comp та 60fps-анімації контрольної панелі й меню програм.</p>
+        </article>
+
+        <article class="bento-tile tile-feature span-4">
+          <div class="tile-top-row">
+            <span class="pillar-num">05</span>
+            <span class="tile-tag">GTK4 · Limine</span>
+          </div>
+          <h3 data-i18n="p4_title">Фірмовий Greeter і інсталятор</h3>
+          <p data-i18n="p4_desc">Стилізований GTK4-екран входу й блокування eon-greeter, іконки Fluent + OneUI4, шрифт Inter, тихий Limine + Plymouth та GTK4-інсталятор.</p>
+        </article>
       </div>
     </section>
 
-    <!-- Section 3: Gallery & Specs (Figma 98:2846) -->
-    <section class="glass-card section-gallery reveal" id="gallery">
-      <div class="gallery-split">
-        <div class="gallery-media">
-          <div class="gallery-filters" role="group" aria-label="Gallery category filter">
-            <button type="button" class="gal-filter-btn active" data-gal-filter="all" data-i18n="gal_f_all">Усі (10)</button>
-            <button type="button" class="gal-filter-btn" data-gal-filter="mockup" data-i18n="gal_f_mockups">Мокапи (3)</button>
-            <button type="button" class="gal-filter-btn" data-gal-filter="screen" data-i18n="gal_f_screens">Скріншоти (7)</button>
+    <!-- SECTION 3: GALLERY & TECH STACK BENTO -->
+    <section class="bento-section reveal" id="gallery">
+      <div class="section-heading">
+        <span class="kicker" data-i18n="gal_kicker">Галерея і техніка</span>
+        <h2 data-i18n="gal_title">Усе продумано для щоденної роботи</h2>
+        <p class="section-desc" data-i18n="gal_desc">
+          Гортай реальні скріншоти й мокапи або перемикай вкладки, щоб переглянути точний стек компонентів, команди збірки ISO та Live USB доступ.
+        </p>
+      </div>
+
+      <div class="bento-grid bento-gallery">
+        <!-- Gallery Showcase Tile -->
+        <article class="bento-tile tile-gallery-stage span-7">
+          <div class="gallery-toolbar">
+            <div class="gallery-filters" role="group" aria-label="Gallery category filter">
+              <button type="button" class="gal-filter-btn active" data-gal-filter="all" data-i18n="gal_f_all">Усі (10)</button>
+              <button type="button" class="gal-filter-btn" data-gal-filter="mockup" data-i18n="gal_f_mockups">Мокапи (3)</button>
+              <button type="button" class="gal-filter-btn" data-gal-filter="screen" data-i18n="gal_f_screens">Скріншоти (7)</button>
+            </div>
+            <span class="gallery-counter" id="galleryCounter">1 / 10</span>
           </div>
 
           <div class="gallery-stage-wrap">
@@ -287,7 +366,6 @@
             </button>
             <button type="button" class="gallery-nav gallery-prev" id="galleryPrev" aria-label="Previous image">‹</button>
             <button type="button" class="gallery-nav gallery-next" id="galleryNext" aria-label="Next image">›</button>
-            <span class="gallery-counter" id="galleryCounter">1 / 10</span>
           </div>
 
           <p class="media-caption" id="galleryCaption" data-i18n="gal_cap_1">
@@ -295,19 +373,14 @@
           </p>
 
           <div class="gallery-thumbs" id="galleryThumbs" role="listbox" aria-label="Gallery thumbnails"></div>
-        </div>
+        </article>
 
-        <div class="gallery-info">
-          <span class="kicker" data-i18n="gal_kicker">Галерея і техніка</span>
-          <h2 data-i18n="gal_title">Усе продумано для щоденної роботи</h2>
-          <p class="section-desc" data-i18n="gal_desc">
-            Перемикай вкладки нижче, щоб переглянути точний стек компонентів, команди локальної збірки ISO або облікові дані Live USB.
-          </p>
-
+        <!-- Specs / Build / Live Tile -->
+        <article class="bento-tile tile-specs span-5">
           <div class="tab-bar" role="tablist" aria-label="System details">
             <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="specs" data-i18n="tab_specs">Технічний стек</button>
             <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="build" data-i18n="tab_build">Збірка ISO</button>
-            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="live" data-i18n="tab_live">Live USB і доступ</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="live" data-i18n="tab_live">Live USB</button>
           </div>
 
           <div class="tab-panels">
@@ -323,8 +396,8 @@
                   <span class="spec-v">Linux 7.3 · x86_64 · VA-API · Vulkan</span>
                 </div>
                 <div class="spec-row">
-                  <span class="spec-k" data-i18n="s_de_k">Робоче середовище</span>
-                  <span class="spec-v" data-i18n="s_de_v">Eon COSMIC (Wayland) · cosmic-greeter</span>
+                  <span class="spec-k" data-i18n="s_de_k">Середовище та вхід</span>
+                  <span class="spec-v" data-i18n="s_de_v">Eon COSMIC (Wayland) · eon-greeter</span>
                 </div>
                 <div class="spec-row">
                   <span class="spec-k" data-i18n="s_applets_k">Панельні віджети</span>
@@ -339,8 +412,8 @@
                   <span class="spec-v" data-i18n="s_ram_v">від 4 ГБ RAM (8+ ГБ рекомендовано)</span>
                 </div>
                 <div class="spec-row">
-                  <span class="spec-k" data-i18n="s_boot_k">Завантажувач</span>
-                  <span class="spec-v">Limine (BIOS + UEFI) · Plymouth</span>
+                  <span class="spec-k" data-i18n="s_boot_k">Завантажувач і OTA</span>
+                  <span class="spec-v">Limine · Plymouth · <span style="white-space:nowrap">eon-update</span></span>
                 </div>
               </div>
             </div>
@@ -354,7 +427,7 @@
                 </div>
                 <pre id="cmdBuild"><code>git clone https://github.com/Alkansius/EONos.git
 cd EONos
-sudo ./scripts/build.sh</code></pre>
+sudo ./scripts/build.sh --edition=cosmic --clean</code></pre>
               </div>
               <div class="code-card">
                 <div class="code-top">
@@ -363,7 +436,7 @@ sudo ./scripts/build.sh</code></pre>
                 </div>
                 <pre id="cmdQemu"><code>qemu-system-x86_64 -enable-kvm -m 4096 -smp 4 \
   -bios /usr/share/ovmf/OVMF.fd -vga virtio \
-  -display gtk,gl=on -cdrom out/eon-os-cosmic.iso -boot d</code></pre>
+  -display gtk,gl=on -cdrom out/eon-os.iso -boot d</code></pre>
               </div>
             </div>
 
@@ -384,42 +457,66 @@ sudo ./scripts/build.sh</code></pre>
               </div>
             </div>
           </div>
-        </div>
+        </article>
       </div>
     </section>
 
-    <!-- Section 4: Supported Devices & Roadmap (Figma 98:2858) -->
-    <section class="glass-card section-devices reveal" id="devices">
-      <div class="devices-layout">
-        <!-- Left column matching Figma 98:2713 + 98:2715 above 98:2910 -->
-        <div class="devices-left-col">
+    <!-- SECTION 4: DEVICES & ROADMAP BENTO -->
+    <section class="bento-section reveal" id="devices">
+      <div class="section-heading">
+        <span class="kicker" data-i18n="dev_kicker">Пристрої та дорожня карта</span>
+        <h2 data-i18n="dev_title">Від ноутбуків сьогодні до єдиної екосистеми завтра</h2>
+        <p class="section-desc" data-i18n="dev_desc">
+          Сьогодні Eon OS працює на x86_64 ПК і ноутбуках (AMD та Intel), а адаптивна концепція Eon-Shell проєктується з прицілом на планшети та мобільні пристрої.
+        </p>
+      </div>
+
+      <div class="bento-grid bento-devices">
+        <!-- Roadmap Bento Tiles -->
+        <article class="bento-tile tile-roadmap is-current span-4">
+          <div class="rm-tag" data-i18n="rm1_tag">Етап 1 · Попередня версія (у розробці)</div>
+          <h3 data-i18n="rm1_title">Eon OS (Eon COSMIC)</h3>
+          <p data-i18n="rm1_desc">Стабільна x86_64-база на Alpine 3.25, musl, OpenRC, Limine, Flatpak, eon-greeter і кастомні панельні віджети на Rust.</p>
+        </article>
+
+        <article class="bento-tile tile-roadmap span-4">
+          <div class="rm-tag" data-i18n="rm2_tag">Етап 2 · Найближче оновлення</div>
+          <h3 data-i18n="rm2_title">Оптимізація та периферія</h3>
+          <p data-i18n="rm2_desc">Тонкий тюнінг під енергоефективні процесори Intel/AMD, автоматичні профілі живлення (power-profiles-daemon) і розширена підтримка периферії.</p>
+        </article>
+
+        <article class="bento-tile tile-roadmap span-4">
+          <div class="rm-tag" data-i18n="rm3_tag">Етап 3 · Наступне покоління</div>
+          <h3 data-i18n="rm3_title">Мультидевайс Eon-Shell на Rust</h3>
+          <p data-i18n="rm3_desc">Єдина адаптивна Wayland-оболонка на Rust, що плавно масштабується між ноутбуками, планшетами та смартфонами з мінімальним споживанням ресурсів.</p>
+        </article>
+
+        <!-- Device Concepts Bento Row -->
+        <article class="bento-tile tile-device span-4">
           <div class="phones-pair">
             <button
               type="button"
-              class="zoomable-frame device-float phone-front"
+              class="zoomable-frame device-float"
               data-lightbox-src="assets/figma/device-phone-front.png"
               data-lightbox-key="cap_phone_front"
               aria-label="Zoom front phone shell preview"
             >
-              <img
-                src="assets/figma/device-phone-front.png"
-                alt="Eon Shell adaptive mobile dock concept front view"
-              />
+              <img src="assets/figma/device-phone-front.png" alt="Eon Shell adaptive mobile dock concept front view" />
             </button>
             <button
               type="button"
-              class="zoomable-frame device-float phone-iso"
+              class="zoomable-frame device-float"
               data-lightbox-src="assets/figma/device-phone-iso.png"
               data-lightbox-key="cap_phone_iso"
               aria-label="Zoom isometric phone launcher preview"
             >
-              <img
-                src="assets/figma/device-phone-iso.png"
-                alt="Eon Shell mobile app drawer concept isometric view"
-              />
+              <img src="assets/figma/device-phone-iso.png" alt="Eon Shell mobile app drawer concept isometric view" />
             </button>
           </div>
+          <span class="device-label" data-i18n="dev_lbl_phone">Мобільний концепт Eon-Shell</span>
+        </article>
 
+        <article class="bento-tile tile-device span-4">
           <button
             type="button"
             class="zoomable-frame device-ipad"
@@ -427,43 +524,12 @@ sudo ./scripts/build.sh</code></pre>
             data-lightbox-key="cap_ipad"
             aria-label="Zoom tablet interface preview"
           >
-            <img
-              src="assets/figma/device-ipad.png"
-              alt="Eon Shell running in tablet form factor concept"
-            />
+            <img src="assets/figma/device-ipad.png" alt="Eon Shell running in tablet form factor concept" />
           </button>
-        </div>
+          <span class="device-label" data-i18n="dev_lbl_tablet">Планшетний форм-фактор</span>
+        </article>
 
-        <!-- Right column: Roadmap + Framed Mobile Lifestyle Visual (Figma 98:2728) -->
-        <div class="devices-right-col">
-          <div class="devices-copy">
-            <span class="kicker" data-i18n="dev_kicker">Пристрої та дорожня карта</span>
-            <h2 data-i18n="dev_title">Від ноутбуків сьогодні до єдиної екосистеми завтра</h2>
-            <p class="section-desc" data-i18n="dev_desc">
-              Сьогодні Eon OS працює на x86_64 ПК і ноутбуках (AMD та Intel), а адаптивна концепція Eon-Shell проєктується з прицілом на планшети та мобільні пристрої.
-            </p>
-
-            <div class="roadmap-list">
-              <article class="roadmap-item is-current">
-                <div class="rm-tag" data-i18n="rm1_tag">Етап 1 · Попередня версія (у розробці)</div>
-                <h3 data-i18n="rm1_title">Eon OS (Eon COSMIC)</h3>
-                <p data-i18n="rm1_desc">Стабільна x86_64-база на Alpine 3.25, musl, OpenRC, Limine, Flatpak і кастомні панельні віджети на Rust (eon-applet-hub та eon-applet-drawer).</p>
-              </article>
-
-              <article class="roadmap-item">
-                <div class="rm-tag" data-i18n="rm2_tag">Етап 2 · Найближче оновлення</div>
-                <h3 data-i18n="rm2_title">Оптимізація та периферія</h3>
-                <p data-i18n="rm2_desc">Тонкий тюнінг під енергоефективні процесори Intel/AMD, автоматичні профілі живлення (power-profiles-daemon) і розширена підтримка зовнішніх пристроїв.</p>
-              </article>
-
-              <article class="roadmap-item">
-                <div class="rm-tag" data-i18n="rm3_tag">Етап 3 · Наступне покоління</div>
-                <h3 data-i18n="rm3_title">Мультидевайс Eon-Shell на Rust</h3>
-                <p data-i18n="rm3_desc">Єдина адаптивна Wayland-оболонка на Rust, що плавно масштабується між ноутбуками, планшетами та смартфонами з мінімальним споживанням ресурсів.</p>
-              </article>
-            </div>
-          </div>
-
+        <article class="bento-tile tile-device tile-device-photo span-4">
           <button
             type="button"
             class="zoomable-frame framed-photo bike-photo"
@@ -471,102 +537,257 @@ sudo ./scripts/build.sh</code></pre>
             data-lightbox-key="cap_bike"
             aria-label="Zoom mobile companion preview"
           >
-            <img
-              src="assets/figma/device-bike-phone.png"
-              alt="Eon Shell adaptive smartphone preview in real world"
-            />
+            <img src="assets/figma/device-bike-phone.png" alt="Eon Shell adaptive smartphone preview in real world" />
           </button>
-        </div>
+          <span class="device-label" data-i18n="dev_lbl_companion">Єдина екосистема в дорозі</span>
+        </article>
       </div>
     </section>
 
-    <!-- Section 5: Community & Footer (Figma 98:2869) -->
-    <footer class="glass-card section-footer reveal" id="community">
-      <div class="community-banner">
-        <div class="community-copy">
-          <span class="kicker" data-i18n="cm_kicker">Відкрита спільнота</span>
-          <h2 data-i18n="cm_title">Приєднатися до розвитку Eon OS</h2>
-          <p class="section-desc" data-i18n="cm_desc">
-            Проєкт відкритий та активно розвивається. Підтримай репозиторій зіркою на GitHub, протестуй Live ISO на своєму залізі або поділись ідеями та відгуками в Issues і Discussions.
-          </p>
-        </div>
-        <div class="community-actions">
-          <a
-            class="btn-primary btn-lg"
-            id="footerDownloadBtn"
-            href="https://github.com/Alkansius/EONos/releases/latest"
-            target="_blank"
-            rel="noopener noreferrer"
-            data-i18n="cta_get"
-          >Get Eon OS</a>
-          <a
-            class="btn-ghost"
-            href="https://github.com/Alkansius/EONos"
-            target="_blank"
-            rel="noopener noreferrer"
-          >GitHub ★</a>
-          <a
-            class="btn-ghost"
-            href="https://github.com/Alkansius/EONos/issues"
-            target="_blank"
-            rel="noopener noreferrer"
-            data-i18n="cm_issues"
-          >Issues</a>
-          <a
-            class="btn-ghost"
-            href="https://github.com/Alkansius/EONos/discussions"
-            target="_blank"
-            rel="noopener noreferrer"
-            data-i18n="cm_discussions"
-          >Discussions</a>
-        </div>
+    <!-- SECTION 5: SUPPORT THE PROJECT & DIRECT CONTACT BENTO -->
+    <section class="bento-section reveal" id="support">
+      <div class="section-heading">
+        <span class="kicker" data-i18n="sup_kicker">Підтримка та зв'язок</span>
+        <h2 data-i18n="sup_title">Підтримати проєкт Eon OS</h2>
+        <p class="section-desc" data-i18n="sup_desc">
+          Eon OS створюється незалежно й відкрито. Будь-яка підтримка допомагає розвивати систему швидше, тестувати нове залізо та випускати регулярні оновлення.
+        </p>
       </div>
 
-      <div class="footer-columns">
-        <div class="footer-col">
-          <h4 data-i18n="fc_os">Eon OS</h4>
-          <a href="#top" data-i18n="fl_home">Головна</a>
-          <a href="#about" data-i18n="nav_about">Про систему</a>
-          <a href="#gallery" data-i18n="nav_gallery">Галерея і стек</a>
-          <a href="#devices" data-i18n="nav_devices">Пристрої і Roadmap</a>
-        </div>
-        <div class="footer-col">
-          <h4 data-i18n="fc_arch">Архітектура</h4>
-          <a href="#gallery" data-tab-link="specs" data-i18n="fl_stack">Alpine 3.25 + OpenRC</a>
-          <a href="#about" data-i18n="fl_applets">Rust Applets (libcosmic)</a>
-          <a href="#gallery" data-tab-link="build" data-i18n="fl_build">Скрипти збірки</a>
-          <a href="#gallery" data-tab-link="live" data-i18n="fl_installer">GTK4 Інсталятор</a>
-        </div>
-        <div class="footer-col">
-          <h4 data-i18n="fc_comm">Спільнота</h4>
-          <a href="https://github.com/Alkansius/EONos" target="_blank" rel="noopener noreferrer" data-i18n="fl_repo">Репозиторій GitHub</a>
-          <a href="https://github.com/Alkansius/EONos/releases" target="_blank" rel="noopener noreferrer" data-i18n="fl_releases">Релізи ISO</a>
-          <a href="https://github.com/Alkansius/EONos/issues" target="_blank" rel="noopener noreferrer" data-i18n="fl_issues">Повідомити про помилку</a>
-          <a href="https://github.com/Alkansius/EONos/discussions" target="_blank" rel="noopener noreferrer" data-i18n="fl_disc">Обговорення</a>
-        </div>
-        <div class="footer-col">
-          <h4 data-i18n="fc_links">Корисне</h4>
-          <a href="https://alpinelinux.org/" target="_blank" rel="noopener noreferrer">Alpine Linux</a>
-          <a href="https://limine-bootloader.org/" target="_blank" rel="noopener noreferrer">Limine Bootloader</a>
-          <a href="https://flathub.org/" target="_blank" rel="noopener noreferrer">Flathub</a>
-          <a href="https://github.com/Alkansius/Fluent-icon-Eon-OS" target="_blank" rel="noopener noreferrer">Fluent Icons (Eon)</a>
-        </div>
-      </div>
-
-      <div class="footer-bottom">
-        <div class="footer-brand">
-          <span class="logo-tile logo-tile-sm" aria-hidden="true">
-            <img src="assets/figma/logo-tile.png" alt="" />
-          </span>
-          <div>
-            <div class="footer-copy" data-i18n="footer_copy">© 2026 Eon OS · Створено з любов'ю до мінімалізму та Open Source</div>
-            <div class="footer-sub" data-i18n="footer_sub">Alpine Linux 3.25 · Linux 7.3 · Eon COSMIC · Ліцензія MIT</div>
+      <div class="bento-grid bento-support">
+        <!-- Donate / Monobank + Card Bento Tile -->
+        <article class="bento-tile tile-donate span-7">
+          <div class="tile-top-row">
+            <span class="support-badge" data-i18n="sup_badge_mono">Monobank · Пряма підтримка</span>
+            <span class="tile-tag">UAH / USD / EUR</span>
           </div>
-        </div>
-        <div class="lang-switch" role="group" aria-label="Footer language switch">
-          <button type="button" class="lang-btn active" data-lang="uk">UA</button>
-          <button type="button" class="lang-btn" data-lang="en">EN</button>
-        </div>
+
+          <h3 data-i18n="sup_donate_h">Підтримати розробку на Монобанку</h3>
+          <p class="support-text" data-i18n="sup_donate_p">
+            Можна закинути будь-яку суму напряму в банку Monobank або переказати за номером картки нижче. Дякую кожному, хто допомагає проєкту жити й рости!
+          </p>
+
+          <div class="donate-actions">
+            <a
+              class="btn-primary btn-lg btn-mono"
+              href="https://send.monobank.ua/jar/4GLpnAq75D"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <svg class="btn-svg" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M12 21s-7-4.4-9.2-8.4C1.2 9.6 2.8 5.5 6.8 5.5c2.1 0 3.7 1.1 5.2 2.8 1.5-1.7 3.1-2.8 5.2-2.8 4 0 5.6 4.1 4 7.1C19 16.6 12 21 12 21Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+              </svg>
+              <span data-i18n="sup_mono_btn">Відкрити Монобанку</span>
+            </a>
+
+            <div class="card-copy-box">
+              <div class="card-copy-meta">
+                <span class="card-copy-label" data-i18n="sup_card_lbl">Картка Monobank</span>
+                <code class="card-copy-num" id="supportCardNum">4874 1000 3676 3707</code>
+              </div>
+              <button
+                type="button"
+                class="copy-btn"
+                data-copy-target="supportCardNum"
+                data-i18n="copy_btn"
+              >Копіювати</button>
+            </div>
+          </div>
+
+          <div class="card-copy-box iban-copy-box">
+            <div class="card-copy-meta">
+              <span class="card-copy-label"><span data-i18n="sup_iban_lbl">IBAN · Отримувач:</span> <strong>ANDRII MYRONCHENKO</strong></span>
+              <code class="card-copy-num card-copy-iban" id="supportIban">UA703220010000026208358257380</code>
+            </div>
+            <button
+              type="button"
+              class="copy-btn"
+              data-copy-target="supportIban"
+              data-i18n="copy_btn"
+            >Копіювати</button>
+          </div>
+        </article>
+
+        <!-- Direct Contact Bento Tile (Gmail + Telegram) -->
+        <article class="bento-tile tile-contact span-5">
+          <div class="tile-top-row">
+            <span class="support-badge support-badge-soft" data-i18n="sup_badge_contact">Прямий зв'язок</span>
+            <span class="tile-tag">Alkansius</span>
+          </div>
+
+          <h3 data-i18n="sup_contact_h">Зв’язатися зі мною</h3>
+          <p class="support-text" data-i18n="sup_contact_p">
+            Є ідеї, пропозиції щодо співпраці, баги або питання по збірці Eon OS? Пиши напряму на пошту або в Telegram.
+          </p>
+
+          <div class="contact-list">
+            <div class="contact-row">
+              <a class="contact-main" href="mailto:alkansius@gmail.com">
+                <span class="contact-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none">
+                    <rect x="3" y="5" width="18" height="14" rx="3" stroke="currentColor" stroke-width="1.8"/>
+                    <path d="M4 7l8 6 8-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </span>
+                <span class="contact-info">
+                  <span class="contact-k">Gmail</span>
+                  <span class="contact-v" id="contactEmail">alkansius@gmail.com</span>
+                </span>
+              </a>
+              <button
+                type="button"
+                class="copy-btn"
+                data-copy-target="contactEmail"
+                data-i18n="copy_btn"
+              >Копіювати</button>
+            </div>
+
+            <div class="contact-row">
+              <a
+                class="contact-main"
+                href="https://t.me/EONOSsupport"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span class="contact-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none">
+                    <path d="M21 4L3.5 11.1c-.9.4-.9 1.6.1 1.9l4.5 1.4 1.7 5.2c.3.8 1.3 1 1.9.4l2.6-2.5 4.4 3.2c.7.5 1.7.1 1.9-.7L22.5 5.4C22.7 4.4 21.8 3.6 21 4Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                  </svg>
+                </span>
+                <span class="contact-info">
+                  <span class="contact-k" data-i18n="sup_tg_support">Telegram · Підтримка Eon OS</span>
+                  <span class="contact-v">@EONOSsupport</span>
+                </span>
+              </a>
+              <a
+                class="copy-btn contact-open-btn"
+                href="https://t.me/EONOSsupport"
+                target="_blank"
+                rel="noopener noreferrer"
+                data-i18n="sup_join_btn"
+              >Перейти</a>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- SECTION 6: COMMUNITY & FOOTER BENTO -->
+    <footer class="bento-section reveal" id="community">
+      <div class="bento-grid bento-footer-grid">
+        <article class="bento-tile tile-community span-12">
+          <div class="community-banner">
+            <div class="community-copy">
+              <span class="kicker" data-i18n="cm_kicker">Відкрита спільнота</span>
+              <h2 data-i18n="cm_title">Приєднатися до розвитку Eon OS</h2>
+              <p class="section-desc" data-i18n="cm_desc">
+                Проєкт відкритий та активно розвивається. Підтримай репозиторій зіркою на GitHub, протестуй Live ISO на своєму залізі або поділись ідеями в Issues і Discussions.
+              </p>
+            </div>
+            <div class="community-actions">
+              <a
+                class="btn-primary btn-lg"
+                id="footerDownloadBtn"
+                href="https://github.com/Alkansius/EONos/releases/latest"
+                target="_blank"
+                rel="noopener noreferrer"
+                data-i18n="cta_get"
+              >Get Eon OS</a>
+              <a
+                class="btn-ghost"
+                href="https://github.com/Alkansius/EONos"
+                target="_blank"
+                rel="noopener noreferrer"
+              >GitHub ★</a>
+              <a
+                class="btn-ghost"
+                href="https://github.com/Alkansius/EONos/issues"
+                target="_blank"
+                rel="noopener noreferrer"
+                data-i18n="cm_issues"
+              >Issues</a>
+              <a
+                class="btn-ghost"
+                href="https://t.me/EONOSsupport"
+                target="_blank"
+                rel="noopener noreferrer"
+                data-i18n="cm_tg_support"
+              >Telegram Підтримка</a>
+              <a
+                class="btn-ghost"
+                href="https://github.com/Alkansius/EONos/discussions"
+                target="_blank"
+                rel="noopener noreferrer"
+                data-i18n="cm_discussions"
+              >Discussions</a>
+            </div>
+          </div>
+
+          <div class="footer-columns">
+            <div class="footer-col">
+              <h4 data-i18n="fc_os">Eon OS</h4>
+              <a href="#top" data-i18n="fl_home">Головна</a>
+              <a href="#about" data-i18n="nav_about">Про систему</a>
+              <a href="#gallery" data-i18n="nav_gallery">Галерея і стек</a>
+              <a href="#devices" data-i18n="nav_devices">Пристрої і Roadmap</a>
+              <a href="#support" data-i18n="nav_support">Підтримати</a>
+            </div>
+            <div class="footer-col">
+              <h4 data-i18n="fc_arch">Архітектура</h4>
+              <a href="#gallery" data-tab-link="specs" data-i18n="fl_stack">Alpine 3.25 + OpenRC</a>
+              <a href="#about" data-i18n="fl_applets">Rust Applets (libcosmic)</a>
+              <a href="#gallery" data-tab-link="build" data-i18n="fl_build">Скрипти збірки</a>
+              <a href="#gallery" data-tab-link="live" data-i18n="fl_installer">GTK4 Інсталятор</a>
+            </div>
+            <div class="footer-col">
+              <h4 data-i18n="fc_comm">Спільнота</h4>
+              <a href="https://github.com/Alkansius/EONos" target="_blank" rel="noopener noreferrer" data-i18n="fl_repo">Репозиторій GitHub</a>
+              <a href="https://github.com/Alkansius/EONos/releases" target="_blank" rel="noopener noreferrer" data-i18n="fl_releases">Релізи ISO</a>
+              <a href="https://github.com/Alkansius/EONos/issues" target="_blank" rel="noopener noreferrer" data-i18n="fl_issues">Повідомити про помилку</a>
+              <a href="https://t.me/EONOSsupport" target="_blank" rel="noopener noreferrer">Telegram · @EONOSsupport</a>
+            </div>
+            <div class="footer-col">
+              <h4 data-i18n="fc_links">Корисне</h4>
+              <a href="https://send.monobank.ua/jar/4GLpnAq75D" target="_blank" rel="noopener noreferrer" data-i18n="fl_mono">Монобанка (Донат)</a>
+              <a href="mailto:alkansius@gmail.com">alkansius@gmail.com</a>
+              <a href="https://alpinelinux.org/" target="_blank" rel="noopener noreferrer">Alpine Linux</a>
+              <a href="https://limine-bootloader.org/" target="_blank" rel="noopener noreferrer">Limine Bootloader</a>
+            </div>
+          </div>
+
+          <div class="footer-bottom">
+            <div class="footer-brand">
+              <span class="logo-tile logo-tile-sm" aria-hidden="true">
+                <img src="assets/figma/logo-tile.png" alt="" />
+              </span>
+              <div>
+                <div class="footer-copy" data-i18n="footer_copy">© 2026 Eon OS · Створено з любов'ю до мінімалізму та Open Source</div>
+                <div class="footer-sub" data-i18n="footer_sub">Alpine Linux 3.25 · Linux 7.3 · Eon COSMIC · Ліцензія MIT</div>
+              </div>
+            </div>
+            <div class="footer-controls">
+              <button
+                type="button"
+                class="theme-toggle"
+                id="footerThemeToggle"
+                aria-label="Toggle color theme"
+                title="Dark / Light theme"
+              >
+                <svg class="icon-sun" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.9"/>
+                  <path d="M12 2.5v2.2M12 19.3v2.2M4.7 4.7l1.6 1.6M17.7 17.7l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.7 19.3l1.6-1.6M17.7 6.3l1.6-1.6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+                </svg>
+                <svg class="icon-moon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M20.2 14.6A8.5 8.5 0 0 1 9.4 3.8a8.5 8.5 0 1 0 10.8 10.8Z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
+                </svg>
+              </button>
+              <div class="lang-switch" role="group" aria-label="Footer language switch">
+                <button type="button" class="lang-btn active" data-lang="uk">UA</button>
+                <button type="button" class="lang-btn" data-lang="en">EN</button>
+              </div>
+            </div>
+          </div>
+        </article>
       </div>
     </footer>
   </main>
