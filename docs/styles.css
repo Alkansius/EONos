@@ -1709,6 +1709,82 @@ html.js-ready .reveal.is-visible {
 }
 
 @media (max-width: 680px) {
+  .site-header {
+    padding: 10px 12px 8px;
+  }
+
+  .header-inner {
+    padding: 8px 10px;
+    gap: 8px;
+    border-radius: 16px;
+  }
+
+  .brand {
+    gap: 8px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .brand-meta {
+    min-width: 0;
+  }
+
+  .brand-name {
+    font-size: 14px;
+    white-space: nowrap;
+  }
+
+  .brand-sub {
+    font-size: 10.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .logo-tile {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+  }
+
+  .header-actions {
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .theme-toggle {
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+  }
+
+  .lang-switch {
+    padding: 2px;
+    flex-shrink: 0;
+  }
+
+  .lang-btn {
+    padding: 4px 7px;
+    font-size: 11px;
+  }
+
+  .menu-toggle {
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+  }
+
+  .mobile-drawer {
+    margin-top: 8px;
+    padding: 12px;
+    border-radius: 16px;
+  }
+
+  .bento-shell {
+    padding: 12px 12px 48px;
+    gap: 40px;
+  }
+
   .bento-grid {
     gap: 12px;
   }
@@ -1741,6 +1817,21 @@ html.js-ready .reveal.is-visible {
     flex-wrap: wrap;
   }
 
+  .card-copy-box {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .card-copy-num {
+    font-size: 13.5px;
+    word-break: break-all;
+  }
+
+  .contact-row {
+    flex-wrap: wrap;
+  }
+
   .gallery-thumbs {
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
@@ -1759,6 +1850,12 @@ html.js-ready .reveal.is-visible {
 
   .lightbox-prev { left: 8px; }
   .lightbox-next { right: 8px; }
+}
+
+@media (max-width: 380px) {
+  .brand-sub {
+    display: none;
+  }
 }
 
 /* =========================================================================
