@@ -423,6 +423,19 @@ class DiscoveryAndAssetsTests(unittest.TestCase):
         self.assertEqual(unlocked, [True])
         self.assertEqual(clock_after_destroy, [None])
 
+    def test_dynamic_timezone_resolution(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            lt = root / "localtime"
+            tzf = root / "timezone"
+            tzf.write_text("America/New_York\n", encoding="utf-8")
+            self.assertEqual(greeter.detect_system_timezone(lt, tzf), "America/New_York")
+            os.symlink("/usr/share/zoneinfo/Europe/Kyiv", lt)
+            self.assertEqual(greeter.detect_system_timezone(lt, tzf), "Europe/Kyiv")
+            dt = greeter.current_local_datetime(lt, tzf)
+            self.assertIsNotNone(dt.tzinfo)
+            self.assertEqual(getattr(dt.tzinfo, "key", None), "Europe/Kyiv")
+
 
 if __name__ == "__main__":
     unittest.main()

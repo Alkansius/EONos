@@ -656,7 +656,7 @@ EOF_LOCK_TRIGGER
 
     # Sync hardware support packages, udev backlight/hwdb rules, and OpenRC coldplug/NM ordering.
     missing_hw=""
-    for hw_pkg in accountsservice brightnessctl brightnessctl-udev cage gtk4-layer-shell eudev-hwids hwdata iw libinput libinput-udev networkmanager-cli networkmanager-tui pciutils usbutils; do
+    for hw_pkg in accountsservice brightnessctl brightnessctl-udev cage chrony chrony-openrc gtk4-layer-shell eudev-hwids hwdata iw libinput libinput-udev networkmanager-cli networkmanager-tui pciutils tzdata usbutils; do
         apk info -e "$hw_pkg" >/dev/null 2>&1 || missing_hw="${missing_hw} ${hw_pkg}"
     done
     if [ -n "$missing_hw" ]; then
@@ -677,7 +677,8 @@ polkit.addRule(function(action, subject) {
         action.id.indexOf("net.hadess.PowerProfiles.") === 0 ||
         action.id.indexOf("org.bluez.") === 0 ||
         action.id.indexOf("org.freedesktop.rfkill.") === 0 ||
-        action.id.indexOf("org.freedesktop.udisks2.") === 0
+        action.id.indexOf("org.freedesktop.udisks2.") === 0 ||
+        action.id.indexOf("org.freedesktop.timedate1.") === 0
     )) {
         return polkit.Result.YES;
     }
@@ -797,6 +798,39 @@ EOF_ACCOUNTS
         fi
         if command -v rc-service >/dev/null 2>&1 && rc-service dbus status >/dev/null 2>&1; then
             rc-service accounts-daemon status >/dev/null 2>&1 || rc-service accounts-daemon start >/dev/null 2>&1 || true
+        fi
+    fi
+
+    # Sync Eon OS org.freedesktop.timedate1 service (timezone + NTP support for COSMIC Settings).
+    if [ -f "${src}/services/eon-timedated/eon-timedated" ]; then
+        mkdir -p \
+            /usr/libexec \
+            /usr/share/dbus-1/system.d \
+            /usr/share/dbus-1/system-services \
+            /usr/share/polkit-1/actions \
+            /etc/init.d
+        install -m 0755 "${src}/services/eon-timedated/eon-timedated" /usr/libexec/eon-timedated
+        install -m 0644 "${src}/services/eon-timedated/org.freedesktop.timedate1.conf" /usr/share/dbus-1/system.d/org.freedesktop.timedate1.conf
+        install -m 0644 "${src}/services/eon-timedated/org.freedesktop.timedate1.service" /usr/share/dbus-1/system-services/org.freedesktop.timedate1.service
+        install -m 0644 "${src}/services/eon-timedated/org.freedesktop.timedate1.policy" /usr/share/polkit-1/actions/org.freedesktop.timedate1.policy
+        install -m 0755 "${src}/services/eon-timedated/eon-timedated.initd" /etc/init.d/eon-timedated
+        if [ ! -e /etc/localtime ] && [ -f /usr/share/zoneinfo/Europe/Kyiv ]; then
+            ln -sf /usr/share/zoneinfo/Europe/Kyiv /etc/localtime
+            printf 'Europe/Kyiv\n' > /etc/timezone
+            chmod 0644 /etc/timezone
+        fi
+        if command -v rc-update >/dev/null 2>&1; then
+            rc-update add eon-timedated default >/dev/null 2>&1 || true
+            [ -x /etc/init.d/chronyd ] && rc-update add chronyd default >/dev/null 2>&1 || true
+        fi
+        if command -v rc-service >/dev/null 2>&1 && rc-service dbus status >/dev/null 2>&1; then
+            if command -v dbus-send >/dev/null 2>&1; then
+                dbus-send --system --type=method_call --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.ReloadConfig >/dev/null 2>&1 || true
+            fi
+            rc-service eon-timedated restart >/dev/null 2>&1 || rc-service eon-timedated start >/dev/null 2>&1 || true
+            if [ -x /etc/init.d/chronyd ]; then
+                rc-service chronyd status >/dev/null 2>&1 || rc-service chronyd start >/dev/null 2>&1 || true
+            fi
         fi
     fi
 

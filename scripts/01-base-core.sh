@@ -71,6 +71,8 @@ chroot_exec apk add --no-cache \
     bash \
     bash-completion \
     tzdata \
+    chrony \
+    chrony-openrc \
     ca-certificates \
     curl \
     fastfetch \
@@ -766,6 +768,29 @@ EOF
     chmod 0755 "${ROOTFS}/etc/init.d/accounts-daemon"
 fi
 
+# Install Eon OS org.freedesktop.timedate1 daemon (timezone + NTP for COSMIC Settings & OpenRC).
+TIMEDATED_SRC="${PROJECT_DIR}/services/eon-timedated"
+if [ -f "${TIMEDATED_SRC}/eon-timedated" ]; then
+    mkdir -p \
+        "${ROOTFS}/usr/libexec" \
+        "${ROOTFS}/usr/share/dbus-1/system.d" \
+        "${ROOTFS}/usr/share/dbus-1/system-services" \
+        "${ROOTFS}/usr/share/polkit-1/actions" \
+        "${ROOTFS}/etc/init.d"
+    install -m 0755 "${TIMEDATED_SRC}/eon-timedated" "${ROOTFS}/usr/libexec/eon-timedated"
+    install -m 0644 "${TIMEDATED_SRC}/org.freedesktop.timedate1.conf" "${ROOTFS}/usr/share/dbus-1/system.d/org.freedesktop.timedate1.conf"
+    install -m 0644 "${TIMEDATED_SRC}/org.freedesktop.timedate1.service" "${ROOTFS}/usr/share/dbus-1/system-services/org.freedesktop.timedate1.service"
+    install -m 0644 "${TIMEDATED_SRC}/org.freedesktop.timedate1.policy" "${ROOTFS}/usr/share/polkit-1/actions/org.freedesktop.timedate1.policy"
+    install -m 0755 "${TIMEDATED_SRC}/eon-timedated.initd" "${ROOTFS}/etc/init.d/eon-timedated"
+fi
+
+# Set a sensible default timezone for Live ISO (overridden by eon-installer or COSMIC Settings).
+if [ ! -e "${ROOTFS}/etc/localtime" ] && [ -f "${ROOTFS}/usr/share/zoneinfo/Europe/Kyiv" ]; then
+    ln -sf /usr/share/zoneinfo/Europe/Kyiv "${ROOTFS}/etc/localtime"
+    printf 'Europe/Kyiv\n' > "${ROOTFS}/etc/timezone"
+    chmod 0644 "${ROOTFS}/etc/timezone"
+fi
+
 # default
 add_rc_service dbus default
 add_rc_service elogind default
@@ -773,6 +798,12 @@ add_rc_service polkit default
 add_rc_service networkmanager default
 add_rc_service bluetooth default
 add_rc_service plymouth-quit default
+if [ -x "${ROOTFS}/etc/init.d/chronyd" ]; then
+    add_rc_service chronyd default
+fi
+if [ -x "${ROOTFS}/etc/init.d/eon-timedated" ]; then
+    add_rc_service eon-timedated default
+fi
 if [ -x "${ROOTFS}/etc/init.d/upower" ]; then
     add_rc_service upower default
 fi
@@ -918,7 +949,8 @@ polkit.addRule(function(action, subject) {
         action.id.indexOf("net.hadess.PowerProfiles.") === 0 ||
         action.id.indexOf("org.bluez.") === 0 ||
         action.id.indexOf("org.freedesktop.rfkill.") === 0 ||
-        action.id.indexOf("org.freedesktop.udisks2.") === 0
+        action.id.indexOf("org.freedesktop.udisks2.") === 0 ||
+        action.id.indexOf("org.freedesktop.timedate1.") === 0
     )) {
         return polkit.Result.YES;
     }

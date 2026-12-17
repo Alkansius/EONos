@@ -83,8 +83,37 @@ pub fn is_ukrainian_locale() -> bool {
     false
 }
 
-pub async fn collect_snapshot(layout_index: usize) -> TelemetrySnapshot {
+fn detect_system_timezone() -> Option<String> {
+    if let Ok(target) = fs::read_link("/etc/localtime") {
+        let target_str = target.to_string_lossy();
+        if let Some((_, tz)) = target_str.split_once("zoneinfo/") {
+            let tz = tz.trim().trim_start_matches('/');
+            if !tz.is_empty() && !tz.contains("..") {
+                return Some(tz.to_owned());
+            }
+        }
+    }
+    if let Ok(raw) = fs::read_to_string("/etc/timezone") {
+        let tz = raw.trim();
+        if !tz.is_empty() && !tz.contains("..") {
+            return Some(tz.to_owned());
+        }
+    }
+    None
+}
+
+fn current_local_time() -> jiff::ZonedDateTime {
     let now = jiff::ZonedDateTime::now();
+    if let Some(tz_name) = detect_system_timezone()
+        && let Ok(zoned) = now.in_tz(&tz_name)
+    {
+        return zoned;
+    }
+    now
+}
+
+pub async fn collect_snapshot(layout_index: usize) -> TelemetrySnapshot {
+    let now = current_local_time();
     let time_str = now.strftime("%H:%M").to_string();
     let date_str = now.strftime("%d.%m.%Y").to_string();
 

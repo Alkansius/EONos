@@ -18,6 +18,7 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 def _wants_locker_mode(argv: list[str], env: dict[str, str] | os._Environ[str]) -> bool:
     if "--preview" in argv or "--preview-lock" in argv:
@@ -92,6 +93,44 @@ AVATAR_FALLBACK_SVG = b"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9
   <circle cx="48" cy="36" r="16" fill="#7ecdd0" fill-opacity="0.9"/>
   <path d="M18 88c2-18 16-28 30-28s28 10 30 28" fill="#59aeb1" fill-opacity="0.88"/>
 </svg>"""
+
+
+def detect_system_timezone(
+    localtime_path: Path = Path("/etc/localtime"),
+    timezone_file: Path = Path("/etc/timezone"),
+) -> str | None:
+    """Resolve the active IANA timezone name from /etc/localtime or /etc/timezone."""
+    try:
+        if localtime_path.is_symlink():
+            target = os.readlink(localtime_path)
+            if "zoneinfo/" in target:
+                tz = target.split("zoneinfo/", 1)[1].strip().lstrip("/")
+                if tz and ".." not in tz.split("/"):
+                    return tz
+    except OSError:
+        pass
+    try:
+        if timezone_file.is_file():
+            tz = timezone_file.read_text(encoding="utf-8", errors="ignore").strip()
+            if tz and ".." not in tz.split("/"):
+                return tz
+    except OSError:
+        pass
+    return None
+
+
+def current_local_datetime(
+    localtime_path: Path = Path("/etc/localtime"),
+    timezone_file: Path = Path("/etc/timezone"),
+) -> datetime.datetime:
+    """Return current local wall-clock time, dynamically reflecting timezone changes."""
+    tz_name = detect_system_timezone(localtime_path=localtime_path, timezone_file=timezone_file)
+    if tz_name:
+        try:
+            return datetime.datetime.now(ZoneInfo(tz_name))
+        except (ZoneInfoNotFoundError, ValueError, OSError):
+            pass
+    return datetime.datetime.now()
 
 
 @dataclass(frozen=True)
@@ -1027,7 +1066,7 @@ class EonGreeterWindow(Gtk.ApplicationWindow):
         if self._destroyed:
             self._clock_source_id = None
             return GLib.SOURCE_REMOVE
-        now = datetime.datetime.now()
+        now = current_local_datetime()
         self._time_label.set_text(now.strftime("%H:%M"))
         self._date_label.set_text(now.strftime("%d.%m.%Y"))
         return GLib.SOURCE_CONTINUE
