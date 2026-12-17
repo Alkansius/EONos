@@ -3,7 +3,7 @@ use std::time::Duration;
 use cosmic::iced::border::Radius;
 use cosmic::iced::platform_specific::shell::wayland::commands::popup::{destroy_popup, get_popup};
 use cosmic::iced::time::Instant;
-use cosmic::iced::widget::{column, container, image, row};
+use cosmic::iced::widget::{column, container, mouse_area, row};
 use cosmic::iced::{Alignment, Border, Color, Length, Limits, Padding, Subscription, window};
 use cosmic::prelude::*;
 use cosmic::theme;
@@ -11,8 +11,12 @@ use cosmic::widget::{self, Id, button, icon, scrollable, space, text};
 
 use crate::desktop::{self, AppEntry};
 
-const APPS_BTN_PNG: &[u8] = include_bytes!("../../../assets/eon-apps-button.png");
 const CYAN: Color = Color::from_rgb(0.216, 0.780, 0.788);
+const BTN_BG: Color = Color::from_rgba(0.227, 0.227, 0.227, 0.60);
+const BTN_RING: Color = Color::from_rgba(0.420, 0.753, 0.773, 0.56);
+const BTN_RING_ACTIVE: Color = Color::from_rgba(0.420, 0.753, 0.773, 0.82);
+const BTN_BAR_IDLE: Color = Color::from_rgba(0.855, 0.902, 0.914, 0.98);
+const BTN_BAR_ACTIVE: Color = Color::from_rgb(0.243, 0.765, 0.894);
 const DRAWER_OPEN_MS: f32 = 220.0;
 const DRAWER_CLOSE_MS: f32 = 140.0;
 
@@ -31,7 +35,7 @@ pub struct EonDrawer {
     query: String,
     search_id: Id,
     popup_autosize_id: Id,
-    btn_handle: image::Handle,
+    btn_hovered: bool,
     is_uk: bool,
     popup_anim_val: f32,
     popup_anim: Option<DrawerAnim>,
@@ -47,7 +51,7 @@ impl Default for EonDrawer {
             query: String::new(),
             search_id: Id::new("eon-drawer-search"),
             popup_autosize_id: Id::new("eon-drawer-popup-autosize"),
-            btn_handle: image::Handle::from_bytes(APPS_BTN_PNG),
+            btn_hovered: false,
             is_uk: desktop::is_ukrainian_locale(),
             popup_anim_val: 0.0,
             popup_anim: None,
@@ -59,6 +63,7 @@ impl Default for EonDrawer {
 #[derive(Debug, Clone)]
 pub enum Message {
     TogglePopup,
+    BtnHovered(bool),
     AnimateTick(Instant),
     PopupClosed(window::Id),
     QueryChanged(String),
@@ -141,6 +146,9 @@ impl cosmic::Application for EonDrawer {
                     widget::text_input::focus(self.search_id.clone()),
                 ]);
             }
+            Message::BtnHovered(hovered) => {
+                self.btn_hovered = hovered;
+            }
             Message::AnimateTick(now) => {
                 if let Some(id) = self.step_popup_anim(now) {
                     self.query.clear();
@@ -198,12 +206,15 @@ impl cosmic::Application for EonDrawer {
             .is_some_and(|c| c.width > 0.0 && c.height > 0.0);
 
         let icon_side = if in_overflow { 31.0 } else { 44.0 };
-        let img = image(self.btn_handle.clone())
-            .width(Length::Fixed(icon_side))
-            .height(Length::Fixed(icon_side));
+        let active_t = if self.btn_hovered {
+            1.0_f32
+        } else {
+            self.popup_anim_val.clamp(0.0, 1.0)
+        };
+        let badge = drawer_menu_badge(icon_side, active_t);
 
         let btn = button::custom(
-            container(img)
+            container(badge)
                 .width(Length::Fixed(icon_side + 4.0))
                 .height(Length::Fixed(icon_side + 4.0))
                 .center_x(Length::Fixed(icon_side + 4.0))
@@ -213,10 +224,14 @@ impl cosmic::Application for EonDrawer {
         .padding(2)
         .class(theme::Button::AppletIcon);
 
+        let interactive = mouse_area(btn)
+            .on_enter(Message::BtnHovered(true))
+            .on_exit(Message::BtnHovered(false));
+
         if in_overflow {
-            btn.into()
+            interactive.into()
         } else {
-            let padded = container(btn).padding(Padding {
+            let padded = container(interactive).padding(Padding {
                 top: 4.0,
                 right: 0.0,
                 bottom: 8.0,
@@ -340,6 +355,61 @@ impl cosmic::Application for EonDrawer {
     fn style(&self) -> Option<cosmic::iced::theme::Style> {
         Some(cosmic::applet::style())
     }
+}
+
+fn drawer_menu_badge<'a>(side: f32, active_t: f32) -> Element<'a, Message> {
+    let t = active_t.clamp(0.0, 1.0);
+    let bar_w = side * (40.0 / 72.0);
+    let bar_h = side * (10.5 / 72.0);
+    let bar_gap = side * (4.0 / 72.0);
+    let bar_radius = (side * (0.8 / 72.0)).max(0.5);
+    let border_w = (side * (2.0 / 72.0)).max(1.2);
+    let bar_color = lerp_color(BTN_BAR_IDLE, BTN_BAR_ACTIVE, t);
+    let ring_color = lerp_color(BTN_RING, BTN_RING_ACTIVE, t);
+
+    let mk_bar = move || {
+        container(space::horizontal())
+            .width(Length::Fixed(bar_w))
+            .height(Length::Fixed(bar_h))
+            .style(move |_| container::Style {
+                background: Some(bar_color.into()),
+                border: Border {
+                    radius: bar_radius.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+    };
+
+    let bars = column![mk_bar(), mk_bar(), mk_bar()]
+        .spacing(bar_gap)
+        .align_x(Alignment::Center);
+
+    container(bars)
+        .width(Length::Fixed(side))
+        .height(Length::Fixed(side))
+        .center_x(Length::Fixed(side))
+        .center_y(Length::Fixed(side))
+        .style(move |_| container::Style {
+            background: Some(BTN_BG.into()),
+            border: Border {
+                radius: (side * 0.5).into(),
+                width: border_w,
+                color: ring_color,
+            },
+            ..Default::default()
+        })
+        .into()
+}
+
+fn lerp_color(a: Color, b: Color, t: f32) -> Color {
+    let k = t.clamp(0.0, 1.0);
+    Color::from_rgba(
+        a.r + (b.r - a.r) * k,
+        a.g + (b.g - a.g) * k,
+        a.b + (b.b - a.b) * k,
+        a.a + (b.a - a.a) * k,
+    )
 }
 
 fn app_grid_tile<'a>(app: &'a AppEntry, idx: usize, alpha: f32) -> Element<'a, Message> {
