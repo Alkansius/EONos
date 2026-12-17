@@ -548,7 +548,7 @@ impl cosmic::Application for EonHub {
             )
             .step(0.02_f32)
             .width(Length::Fill),
-            round_icon_badge("display-brightness-symbolic", Message::OpenSettings("display")),
+            round_icon_badge("display-brightness-symbolic", Message::OpenSettings("displays")),
         ]
         .spacing(10)
         .align_y(Alignment::Center);
@@ -613,7 +613,7 @@ impl cosmic::Application for EonHub {
                     settings_nav_row(
                         "video-display-symbolic",
                         if self.is_uk { "Дисплей" } else { "Display" },
-                        "display",
+                        "displays",
                     ),
                     settings_nav_row(
                         "view-app-grid-symbolic",
@@ -638,7 +638,7 @@ impl cosmic::Application for EonHub {
                     settings_nav_row(
                         "preferences-system-time-symbolic",
                         if self.is_uk { "Час і дата" } else { "Time & date" },
-                        "time",
+                        "date-time",
                     ),
                     settings_nav_row(
                         "emblem-system-symbolic",
@@ -688,7 +688,7 @@ impl cosmic::Application for EonHub {
                     .center_x(Length::Fill)
                     .center_y(Length::Fixed(180.0)),
                     button::custom(text(open_notif_lbl).size(12).center().width(Length::Fill))
-                        .on_press(Message::OpenSettings("notifications"))
+                        .on_press(Message::OpenSettings("desktop"))
                         .width(Length::Fill)
                         .padding([6, 10])
                         .class(pill_button_class(false)),
