@@ -442,6 +442,10 @@ sync_managed_cosmic_files() {
             mkdir -p "${home_dir}/.config/cosmic/com.system76.CosmicComp/v1"
             install -m 0644 "${src_cfg}/com.system76.CosmicComp/v1/input_touchpad" "${home_dir}/.config/cosmic/com.system76.CosmicComp/v1/input_touchpad"
         fi
+        if [ -f "${src_cfg}/com.system76.CosmicComp/v1/xkb_config" ] && [ ! -f "${home_dir}/.config/cosmic/com.system76.CosmicComp/v1/xkb_config" ]; then
+            mkdir -p "${home_dir}/.config/cosmic/com.system76.CosmicComp/v1"
+            install -m 0644 "${src_cfg}/com.system76.CosmicComp/v1/xkb_config" "${home_dir}/.config/cosmic/com.system76.CosmicComp/v1/xkb_config"
+        fi
         chown -R "${u}:${u}" "${home_dir}/.config/cosmic" 2>/dev/null || true
     done
 }

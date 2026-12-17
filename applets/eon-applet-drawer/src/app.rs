@@ -1,6 +1,9 @@
 use std::time::Duration;
 
 use cosmic::iced::border::Radius;
+use cosmic::iced::clipboard;
+use cosmic::iced::event;
+use cosmic::iced::keyboard::{self, Key, key::Named};
 use cosmic::iced::platform_specific::shell::wayland::commands::popup::{destroy_popup, get_popup};
 use cosmic::iced::time::Instant;
 use cosmic::iced::widget::{column, container, mouse_area, row};
@@ -9,6 +12,7 @@ use cosmic::prelude::*;
 use cosmic::theme;
 use cosmic::widget::{self, Id, button, icon, scrollable, space, text};
 
+use crate::calc::{self, CalcResult};
 use crate::desktop::{self, AppEntry};
 
 const CYAN: Color = Color::from_rgb(0.216, 0.780, 0.788);
@@ -33,6 +37,7 @@ pub struct EonDrawer {
     popup: Option<window::Id>,
     apps: Vec<AppEntry>,
     query: String,
+    calc_copied: bool,
     search_id: Id,
     popup_autosize_id: Id,
     btn_hovered: bool,
@@ -49,6 +54,7 @@ impl Default for EonDrawer {
             popup: None,
             apps: desktop::load_applications(),
             query: String::new(),
+            calc_copied: false,
             search_id: Id::new("eon-drawer-search"),
             popup_autosize_id: Id::new("eon-drawer-popup-autosize"),
             btn_hovered: false,
@@ -66,7 +72,11 @@ pub enum Message {
     BtnHovered(bool),
     AnimateTick(Instant),
     PopupClosed(window::Id),
+    FocusSearch(window::Id),
+    EscapePressed,
     QueryChanged(String),
+    ClearQuery,
+    CopyCalc(String),
     LaunchIndex(usize),
     LaunchFirst,
 }
@@ -104,11 +114,25 @@ impl cosmic::Application for EonDrawer {
     }
 
     fn subscription(&self) -> Subscription<Self::Message> {
+        let mut subs = Vec::new();
         if self.popup_anim.is_some() {
-            cosmic::iced::time::every(Duration::from_millis(16)).map(Message::AnimateTick)
-        } else {
-            Subscription::none()
+            subs.push(
+                cosmic::iced::time::every(Duration::from_millis(16)).map(Message::AnimateTick),
+            );
         }
+        if self.popup.is_some() {
+            subs.push(event::listen_with(|evt, _status, id| match evt {
+                cosmic::iced::Event::Window(
+                    window::Event::Opened { .. } | window::Event::Focused,
+                ) => Some(Message::FocusSearch(id)),
+                cosmic::iced::Event::Keyboard(keyboard::Event::KeyReleased {
+                    key: Key::Named(Named::Escape),
+                    ..
+                }) => Some(Message::EscapePressed),
+                _ => None,
+            }));
+        }
+        Subscription::batch(subs)
     }
 
     fn update(&mut self, message: Self::Message) -> Task<cosmic::Action<Self::Message>> {
@@ -127,6 +151,7 @@ impl cosmic::Application for EonDrawer {
                 };
                 self.apps = desktop::load_applications();
                 self.query.clear();
+                self.calc_copied = false;
 
                 let new_id = window::Id::unique();
                 self.popup.replace(new_id);
@@ -136,6 +161,7 @@ impl cosmic::Application for EonDrawer {
                     self.core
                         .applet
                         .get_popup_settings(main_id, new_id, None, None, None);
+                popup_settings.grab = true;
                 popup_settings.positioner.size_limits = Limits::NONE
                     .min_width(372.0)
                     .max_width(372.0)
@@ -152,6 +178,7 @@ impl cosmic::Application for EonDrawer {
             Message::AnimateTick(now) => {
                 if let Some(id) = self.step_popup_anim(now) {
                     self.query.clear();
+                    self.calc_copied = false;
                     return destroy_popup(id);
                 }
             }
@@ -162,16 +189,43 @@ impl cosmic::Application for EonDrawer {
                     self.popup_anim_val = 0.0;
                     self.closing_popup = false;
                     self.query.clear();
+                    self.calc_copied = false;
+                }
+            }
+            Message::FocusSearch(id) => {
+                if self.popup == Some(id) && !self.closing_popup {
+                    return widget::text_input::focus(self.search_id.clone());
+                }
+            }
+            Message::EscapePressed => {
+                if !self.query.is_empty() {
+                    self.query.clear();
+                    self.calc_copied = false;
+                    return widget::text_input::focus(self.search_id.clone());
+                }
+                if self.popup.is_some() && !self.closing_popup {
+                    self.start_popup_close(Instant::now());
                 }
             }
             Message::QueryChanged(q) => {
                 self.query = q;
+                self.calc_copied = false;
+            }
+            Message::ClearQuery => {
+                self.query.clear();
+                self.calc_copied = false;
+                return widget::text_input::focus(self.search_id.clone());
+            }
+            Message::CopyCalc(val) => {
+                self.calc_copied = true;
+                return clipboard::write(val);
             }
             Message::LaunchIndex(idx) => {
                 let filtered = desktop::filter_and_rank(&self.apps, &self.query);
                 if let Some(app) = filtered.get(idx) {
                     desktop::launch_app(app);
                     self.query.clear();
+                    self.calc_copied = false;
                     if let Some(id) = self.popup.take() {
                         self.popup_anim = None;
                         self.popup_anim_val = 0.0;
@@ -182,15 +236,25 @@ impl cosmic::Application for EonDrawer {
             }
             Message::LaunchFirst => {
                 let filtered = desktop::filter_and_rank(&self.apps, &self.query);
+                if filtered.is_empty()
+                    && let Some(calc_res) = calc::evaluate(&self.query)
+                {
+                    self.calc_copied = true;
+                    return clipboard::write(calc_res.formatted);
+                }
                 if let Some(app) = filtered.first() {
                     desktop::launch_app(app);
                     self.query.clear();
+                    self.calc_copied = false;
                     if let Some(id) = self.popup.take() {
                         self.popup_anim = None;
                         self.popup_anim_val = 0.0;
                         self.closing_popup = false;
                         return destroy_popup(id);
                     }
+                } else if let Some(calc_res) = calc::evaluate(&self.query) {
+                    self.calc_copied = true;
+                    return clipboard::write(calc_res.formatted);
                 }
             }
         }
@@ -252,9 +316,9 @@ impl cosmic::Application for EonDrawer {
             "Applications"
         };
         let placeholder = if self.is_uk {
-            "Пошук програм..."
+            "Пошук програм або 2+2..."
         } else {
-            "Search anywhere"
+            "Search apps or 2+2..."
         };
         let empty_lbl = if self.is_uk {
             "Нічого не знайдено"
@@ -270,21 +334,26 @@ impl cosmic::Application for EonDrawer {
         .center_x(Length::Fill)
         .padding([4, 0]);
 
+        let calc_result = calc::evaluate(&self.query);
         let filtered = desktop::filter_and_rank(&self.apps, &self.query);
         let grid_body: Element<'_, Message> = if filtered.is_empty() {
-            container(
-                text(empty_lbl)
-                    .size(13)
-                    .class(theme::Text::Color(fade_color(
-                        Color::from_rgba(0.84, 0.88, 0.90, 0.65),
-                        p,
-                    ))),
-            )
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .center_x(Length::Fill)
-            .center_y(Length::Fill)
-            .into()
+            if calc_result.is_some() {
+                space::vertical().height(Length::Fill).into()
+            } else {
+                container(
+                    text(empty_lbl)
+                        .size(13)
+                        .class(theme::Text::Color(fade_color(
+                            Color::from_rgba(0.84, 0.88, 0.90, 0.65),
+                            p,
+                        ))),
+                )
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .center_x(Length::Fill)
+                .center_y(Length::Fill)
+                .into()
+            }
         } else {
             let row_spacing = 12.0 + (1.0 - p) * 6.0;
             let mut rows_col = column![].spacing(row_spacing).padding([4, 4]);
@@ -306,14 +375,21 @@ impl cosmic::Application for EonDrawer {
 
         let search_field = widget::search_input(placeholder, &self.query)
             .id(self.search_id.clone())
+            .always_active()
             .on_input(Message::QueryChanged)
+            .on_clear(Message::ClearQuery)
             .on_submit(|_| Message::LaunchFirst)
             .style(search_input_style(p_search))
             .size(13)
             .width(Length::Fill);
 
-        let root = column![header, grid_body, search_field]
-            .spacing(10)
+        let mut root_col = column![header].spacing(10);
+        if let Some(res) = calc_result {
+            root_col = root_col.push(calc_result_card(res, self.calc_copied, self.is_uk, p));
+        }
+        let root = root_col
+            .push(grid_body)
+            .push(search_field)
             .padding([12, 10])
             .width(Length::Fixed(356.0))
             .height(Length::Fixed(640.0));
@@ -410,6 +486,109 @@ fn lerp_color(a: Color, b: Color, t: f32) -> Color {
         a.b + (b.b - a.b) * k,
         a.a + (b.a - a.a) * k,
     )
+}
+
+fn calc_result_card<'a>(
+    res: CalcResult,
+    copied: bool,
+    is_uk: bool,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let tag = if is_uk { "Калькулятор" } else { "Calculator" };
+    let action_lbl = if copied {
+        if is_uk { "Скопійовано ✓" } else { "Copied ✓" }
+    } else if is_uk {
+        "Копіювати"
+    } else {
+        "Copy"
+    };
+
+    let copy_val = res.formatted.clone();
+    let header_line = format!("{tag} · {}", res.expression);
+    let result_line = format!("= {}", res.formatted);
+
+    let left_col = column![
+        text(header_line)
+            .size(11)
+            .class(theme::Text::Color(fade_color(
+                Color::from_rgba(0.76, 0.90, 0.94, 0.78),
+                alpha,
+            ))),
+        text(result_line)
+            .size(22)
+            .class(theme::Text::Color(fade_color(Color::WHITE, alpha))),
+    ]
+    .spacing(2)
+    .width(Length::Fill);
+
+    let copy_pill = container(
+        text(action_lbl)
+            .size(11)
+            .class(theme::Text::Color(fade_color(
+                if copied {
+                    Color::from_rgb(0.42, 0.96, 0.78)
+                } else {
+                    CYAN
+                },
+                alpha,
+            ))),
+    )
+    .padding([5, 10])
+    .style(move |_| container::Style {
+        background: Some(fade_color(Color::from_rgba(0.216, 0.780, 0.788, 0.16), alpha).into()),
+        border: Border {
+            radius: 999.0.into(),
+            width: 1.0,
+            color: fade_color(Color::from_rgba(0.216, 0.780, 0.788, 0.45), alpha),
+        },
+        ..Default::default()
+    });
+
+    let body = row![left_col, copy_pill]
+        .spacing(10)
+        .align_y(Alignment::Center)
+        .width(Length::Fill);
+
+    let mk_style = move |bg: Color, border: Color| widget::button::Style {
+        background: Some(fade_color(bg, alpha).into()),
+        text_color: Some(fade_color(Color::WHITE, alpha)),
+        border_radius: Radius::from(12.0),
+        border_width: 1.0,
+        border_color: fade_color(border, alpha),
+        ..widget::button::Style::new()
+    };
+
+    button::custom(body)
+        .on_press(Message::CopyCalc(copy_val))
+        .padding([10, 12])
+        .width(Length::Fill)
+        .class(theme::Button::Custom {
+            active: Box::new(move |_, _| {
+                mk_style(
+                    Color::from_rgba(0.08, 0.18, 0.22, 0.78),
+                    Color::from_rgba(0.216, 0.780, 0.788, 0.42),
+                )
+            }),
+            disabled: Box::new(move |_| {
+                mk_style(
+                    Color::from_rgba(0.08, 0.18, 0.22, 0.78),
+                    Color::from_rgba(0.216, 0.780, 0.788, 0.42),
+                )
+            }),
+            hovered: Box::new(move |_, _| {
+                mk_style(
+                    Color::from_rgba(0.11, 0.24, 0.29, 0.88),
+                    Color::from_rgba(0.243, 0.765, 0.894, 0.75),
+                )
+            }),
+            pressed: Box::new(move |_, _| {
+                mk_style(
+                    Color::from_rgba(0.14, 0.29, 0.35, 0.94),
+                    CYAN,
+                )
+            }),
+        })
+        .into()
 }
 
 fn app_grid_tile<'a>(app: &'a AppEntry, idx: usize, alpha: f32) -> Element<'a, Message> {

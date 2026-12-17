@@ -10,6 +10,7 @@ pub struct AppEntry {
     pub short_name: String,
     pub generic_name: String,
     pub keywords: String,
+    pub search_blob: String,
     pub icon: String,
     pub icon_path: Option<PathBuf>,
     pub exec_raw: String,
@@ -495,6 +496,9 @@ pub fn parse_desktop_str(content: &str, stem: &str, langs: &[String]) -> Option<
     let mut generic_default = String::new();
     let mut localized_generic: Vec<(String, String)> = Vec::new();
     let mut keywords = String::new();
+    let mut localized_keywords: Vec<(String, String)> = Vec::new();
+    let mut comment_default = String::new();
+    let mut localized_comments: Vec<(String, String)> = Vec::new();
     let mut icon = String::new();
     let mut exec_raw = String::new();
     let mut url_raw = String::new();
@@ -526,6 +530,7 @@ pub fn parse_desktop_str(content: &str, stem: &str, langs: &[String]) -> Option<
             "Name" => name_default = unescape_desktop_value(val),
             "GenericName" => generic_default = unescape_desktop_value(val),
             "Keywords" => keywords = unescape_desktop_value(val),
+            "Comment" => comment_default = unescape_desktop_value(val),
             "Icon" => icon = unescape_desktop_value(val),
             "Exec" => exec_raw = val.to_owned(),
             "URL" => url_raw = unescape_desktop_value(val),
@@ -538,6 +543,14 @@ pub fn parse_desktop_str(content: &str, stem: &str, langs: &[String]) -> Option<
             _ if key.starts_with("GenericName[") && key.ends_with(']') => {
                 let tag = &key[12..key.len() - 1];
                 localized_generic.push((tag.to_owned(), unescape_desktop_value(val)));
+            }
+            _ if key.starts_with("Keywords[") && key.ends_with(']') => {
+                let tag = &key[9..key.len() - 1];
+                localized_keywords.push((tag.to_owned(), unescape_desktop_value(val)));
+            }
+            _ if key.starts_with("Comment[") && key.ends_with(']') => {
+                let tag = &key[8..key.len() - 1];
+                localized_comments.push((tag.to_owned(), unescape_desktop_value(val)));
             }
             _ => {}
         }
@@ -573,10 +586,27 @@ pub fn parse_desktop_str(content: &str, stem: &str, langs: &[String]) -> Option<
         return None;
     }
     let generic_name = pick_localized(langs, &localized_generic, &generic_default);
+    let localized_kw = pick_localized(langs, &localized_keywords, "");
+    let localized_comment = pick_localized(langs, &localized_comments, &comment_default);
     let short_name = truncate_label(&name, 14);
     if icon.is_empty() {
         icon = "application-x-executable".to_owned();
     }
+
+    let search_blob = [
+        name.as_str(),
+        name_default.as_str(),
+        generic_name.as_str(),
+        generic_default.as_str(),
+        keywords.as_str(),
+        localized_kw.as_str(),
+        localized_comment.as_str(),
+        comment_default.as_str(),
+        stem,
+        exec_raw.as_str(),
+    ]
+    .join(" ")
+    .to_lowercase();
 
     Some(AppEntry {
         id: stem.to_owned(),
@@ -584,6 +614,7 @@ pub fn parse_desktop_str(content: &str, stem: &str, langs: &[String]) -> Option<
         short_name,
         generic_name,
         keywords,
+        search_blob,
         icon,
         icon_path: None,
         exec_raw,
@@ -641,6 +672,7 @@ pub fn filter_and_rank<'a>(apps: &'a [AppEntry], query: &str) -> Vec<&'a AppEntr
     if q.is_empty() {
         return apps.iter().collect();
     }
+    let terms: Vec<&str> = q.split_whitespace().collect();
 
     let mut prefix = Vec::new();
     let mut contains = Vec::new();
@@ -649,11 +681,7 @@ pub fn filter_and_rank<'a>(apps: &'a [AppEntry], query: &str) -> Vec<&'a AppEntr
         let name_l = app.name.to_lowercase();
         if name_l.starts_with(&q) {
             prefix.push(app);
-        } else if name_l.contains(&q)
-            || app.generic_name.to_lowercase().contains(&q)
-            || app.keywords.to_lowercase().contains(&q)
-            || app.exec_raw.to_lowercase().contains(&q)
-        {
+        } else if terms.iter().all(|term| app.search_blob.contains(term)) {
             contains.push(app);
         }
     }
@@ -792,6 +820,7 @@ NoDisplay=true
                 short_name: "System Monitor".into(),
                 generic_name: String::new(),
                 keywords: String::new(),
+                search_blob: "system monitor cosmic-monitor".into(),
                 icon: String::new(),
                 icon_path: None,
                 exec_raw: "cosmic-monitor".into(),
@@ -803,6 +832,7 @@ NoDisplay=true
                 short_name: "Music".into(),
                 generic_name: String::new(),
                 keywords: String::new(),
+                search_blob: "music".into(),
                 icon: String::new(),
                 icon_path: None,
                 exec_raw: "music".into(),

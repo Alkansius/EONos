@@ -186,6 +186,8 @@ impl cosmic::Application for EonHub {
                 });
             }
             Message::SnapshotLoaded(mut snap) => {
+                let count = snap.layouts.len().max(1);
+                self.layout_index %= count;
                 snap.layout_index = self.layout_index;
                 let reveal = should_reveal_indicators(&self.snapshot, &snap, self.snapshot_initialized);
                 self.snapshot = snap;
@@ -262,15 +264,18 @@ impl cosmic::Application for EonHub {
                 }
             }
             Message::CycleLayout => {
-                let next = (self.layout_index + 1) % self.snapshot.layouts.len().max(1);
+                let count = self.snapshot.layouts.len().max(1);
+                let next = (self.layout_index + 1) % count;
                 if let Some(kl) = &self.keyboard_layout {
                     kl.set_group(next as u32);
                     if let Some(backend) = kl.backend().upgrade() {
                         let _ = backend.flush();
                     }
+                    self.layout_index = next;
+                    self.snapshot.layout_index = next;
+                } else if let Some(conn) = crate::connect_host_wayland() {
+                    self.wayland_connection = Some(conn);
                 }
-                self.layout_index = next;
-                self.snapshot.layout_index = next;
             }
             Message::WaylandConnection(backend) => {
                 if self.wayland_connection.is_none() {

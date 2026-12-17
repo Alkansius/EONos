@@ -46,12 +46,14 @@ pub fn subscription(connection: Connection) -> iced::Subscription<Event> {
 
 struct Keyboard {
     seat: wl_seat::WlSeat,
+    wl_keyboard: wl_keyboard::WlKeyboard,
     keyboard_layout: ZcosmicKeyboardLayoutV1,
 }
 
 impl Drop for Keyboard {
     fn drop(&mut self) {
         self.keyboard_layout.destroy();
+        self.wl_keyboard.release();
     }
 }
 
@@ -103,7 +105,6 @@ impl SeatHandler for AppData {
             let keyboard_layout = self
                 .keyboard_layout_state
                 .get_keyboard_layout(&keyboard, qh);
-            keyboard.release();
             let _ = conn.flush();
 
             if let Some(keyboard_layout) = keyboard_layout {
@@ -113,8 +114,11 @@ impl SeatHandler for AppData {
                 );
                 self.keyboard = Some(Keyboard {
                     seat,
+                    wl_keyboard: keyboard,
                     keyboard_layout,
                 });
+            } else {
+                keyboard.release();
             }
         }
     }
@@ -150,6 +154,7 @@ fn wayland_thread(conn: Connection, sender: mpsc::Sender<Event>) {
         keyboard: None,
         sender,
     };
+    let _ = event_queue.roundtrip(&mut app_data);
     let _ = conn.flush();
     while event_queue.blocking_dispatch(&mut app_data).is_ok() {}
 }
