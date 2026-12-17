@@ -1,7 +1,10 @@
-use cosmic::iced::platform_specific::shell::wayland::commands::popup::{destroy_popup, get_popup};
-use cosmic::iced::widget::{column, container, image, row};
-use cosmic::iced::{Alignment, Border, Color, Length, Limits, Padding, window};
+use std::time::Duration;
+
 use cosmic::iced::border::Radius;
+use cosmic::iced::platform_specific::shell::wayland::commands::popup::{destroy_popup, get_popup};
+use cosmic::iced::time::Instant;
+use cosmic::iced::widget::{column, container, image, row};
+use cosmic::iced::{Alignment, Border, Color, Length, Limits, Padding, Subscription, window};
 use cosmic::prelude::*;
 use cosmic::theme;
 use cosmic::widget::{self, Id, button, icon, scrollable, space, text};
@@ -10,6 +13,16 @@ use crate::desktop::{self, AppEntry};
 
 const APPS_BTN_PNG: &[u8] = include_bytes!("../../../assets/eon-apps-button.png");
 const CYAN: Color = Color::from_rgb(0.216, 0.780, 0.788);
+const DRAWER_OPEN_MS: f32 = 220.0;
+const DRAWER_CLOSE_MS: f32 = 140.0;
+
+#[derive(Debug, Clone, Copy)]
+struct DrawerAnim {
+    from: f32,
+    to: f32,
+    started_at: Instant,
+    duration: Duration,
+}
 
 pub struct EonDrawer {
     core: cosmic::Core,
@@ -20,6 +33,9 @@ pub struct EonDrawer {
     popup_autosize_id: Id,
     btn_handle: image::Handle,
     is_uk: bool,
+    popup_anim_val: f32,
+    popup_anim: Option<DrawerAnim>,
+    closing_popup: bool,
 }
 
 impl Default for EonDrawer {
@@ -33,6 +49,9 @@ impl Default for EonDrawer {
             popup_autosize_id: Id::new("eon-drawer-popup-autosize"),
             btn_handle: image::Handle::from_bytes(APPS_BTN_PNG),
             is_uk: desktop::is_ukrainian_locale(),
+            popup_anim_val: 0.0,
+            popup_anim: None,
+            closing_popup: false,
         }
     }
 }
@@ -40,6 +59,7 @@ impl Default for EonDrawer {
 #[derive(Debug, Clone)]
 pub enum Message {
     TogglePopup,
+    AnimateTick(Instant),
     PopupClosed(window::Id),
     QueryChanged(String),
     LaunchIndex(usize),
@@ -78,12 +98,24 @@ impl cosmic::Application for EonDrawer {
         Some(Message::PopupClosed(id))
     }
 
+    fn subscription(&self) -> Subscription<Self::Message> {
+        if self.popup_anim.is_some() {
+            cosmic::iced::time::every(Duration::from_millis(16)).map(Message::AnimateTick)
+        } else {
+            Subscription::none()
+        }
+    }
+
     fn update(&mut self, message: Self::Message) -> Task<cosmic::Action<Self::Message>> {
         match message {
             Message::TogglePopup => {
-                if let Some(id) = self.popup.take() {
-                    self.query.clear();
-                    return destroy_popup(id);
+                if self.popup.is_some() && !self.closing_popup {
+                    self.start_popup_close(Instant::now());
+                    return Task::none();
+                }
+                if self.popup.is_some() && self.closing_popup {
+                    self.start_popup_open(Instant::now());
+                    return Task::none();
                 }
                 let Some(main_id) = self.core.main_window_id() else {
                     return Task::none();
@@ -93,6 +125,8 @@ impl cosmic::Application for EonDrawer {
 
                 let new_id = window::Id::unique();
                 self.popup.replace(new_id);
+                self.popup_anim_val = 0.0;
+                self.start_popup_open(Instant::now());
                 let mut popup_settings =
                     self.core
                         .applet
@@ -107,9 +141,18 @@ impl cosmic::Application for EonDrawer {
                     widget::text_input::focus(self.search_id.clone()),
                 ]);
             }
+            Message::AnimateTick(now) => {
+                if let Some(id) = self.step_popup_anim(now) {
+                    self.query.clear();
+                    return destroy_popup(id);
+                }
+            }
             Message::PopupClosed(id) => {
                 if self.popup.as_ref() == Some(&id) {
                     self.popup = None;
+                    self.popup_anim = None;
+                    self.popup_anim_val = 0.0;
+                    self.closing_popup = false;
                     self.query.clear();
                 }
             }
@@ -122,6 +165,9 @@ impl cosmic::Application for EonDrawer {
                     desktop::launch_app(app);
                     self.query.clear();
                     if let Some(id) = self.popup.take() {
+                        self.popup_anim = None;
+                        self.popup_anim_val = 0.0;
+                        self.closing_popup = false;
                         return destroy_popup(id);
                     }
                 }
@@ -132,6 +178,9 @@ impl cosmic::Application for EonDrawer {
                     desktop::launch_app(app);
                     self.query.clear();
                     if let Some(id) = self.popup.take() {
+                        self.popup_anim = None;
+                        self.popup_anim_val = 0.0;
+                        self.closing_popup = false;
                         return destroy_popup(id);
                     }
                 }
@@ -178,6 +227,10 @@ impl cosmic::Application for EonDrawer {
     }
 
     fn view_window(&self, _id: window::Id) -> Element<'_, Self::Message> {
+        let p = self.popup_anim_val.clamp(0.0, 1.0);
+        let p_header = stagger_progress(p, 0.0, 0.72);
+        let p_search = stagger_progress(p, 0.16, 1.0);
+
         let title = if self.is_uk {
             "Програми"
         } else {
@@ -194,16 +247,23 @@ impl cosmic::Application for EonDrawer {
             "No matching applications"
         };
 
-        let header = container(text(title).size(15).class(theme::Text::Color(Color::WHITE)))
-            .center_x(Length::Fill)
-            .padding([4, 0]);
+        let header = container(
+            text(title)
+                .size(15)
+                .class(theme::Text::Color(fade_color(Color::WHITE, p_header))),
+        )
+        .center_x(Length::Fill)
+        .padding([4, 0]);
 
         let filtered = desktop::filter_and_rank(&self.apps, &self.query);
         let grid_body: Element<'_, Message> = if filtered.is_empty() {
             container(
                 text(empty_lbl)
                     .size(13)
-                    .class(theme::Text::Color(Color::from_rgba(0.84, 0.88, 0.90, 0.65))),
+                    .class(theme::Text::Color(fade_color(
+                        Color::from_rgba(0.84, 0.88, 0.90, 0.65),
+                        p,
+                    ))),
             )
             .width(Length::Fill)
             .height(Length::Fill)
@@ -211,12 +271,15 @@ impl cosmic::Application for EonDrawer {
             .center_y(Length::Fill)
             .into()
         } else {
-            let mut rows_col = column![].spacing(12).padding([4, 4]);
+            let row_spacing = 12.0 + (1.0 - p) * 6.0;
+            let mut rows_col = column![].spacing(row_spacing).padding([4, 4]);
             for (row_idx, chunk) in filtered.chunks(4).enumerate() {
+                let start = (row_idx.min(5) as f32) * 0.045;
+                let row_alpha = stagger_progress(p, start, (start + 0.72).min(1.0));
                 let mut r = row![].spacing(8).align_y(Alignment::Start);
                 for (col_idx, app) in chunk.iter().enumerate() {
                     let flat_idx = row_idx * 4 + col_idx;
-                    r = r.push(app_grid_tile(app, flat_idx));
+                    r = r.push(app_grid_tile(app, flat_idx, row_alpha));
                 }
                 for _ in chunk.len()..4 {
                     r = r.push(space::horizontal().width(Length::Fixed(76.0)));
@@ -230,7 +293,7 @@ impl cosmic::Application for EonDrawer {
             .id(self.search_id.clone())
             .on_input(Message::QueryChanged)
             .on_submit(|_| Message::LaunchFirst)
-            .style(search_input_style())
+            .style(search_input_style(p_search))
             .size(13)
             .width(Length::Fill);
 
@@ -240,24 +303,26 @@ impl cosmic::Application for EonDrawer {
             .width(Length::Fixed(356.0))
             .height(Length::Fixed(640.0));
 
-        let panel_card = container(root).style(|_| container::Style {
-            background: Some(Color::from_rgba(0.04, 0.055, 0.075, 0.92).into()),
-            text_color: Some(Color::WHITE),
-            icon_color: Some(Color::WHITE),
+        let panel_card = container(root).style(move |_| container::Style {
+            background: Some(fade_color(Color::from_rgba(0.04, 0.055, 0.075, 0.92), p).into()),
+            text_color: Some(fade_color(Color::WHITE, p)),
+            icon_color: Some(fade_color(Color::WHITE, p)),
             border: Border {
                 radius: 14.0.into(),
                 width: 1.0,
-                color: Color::from_rgba(0.216, 0.780, 0.788, 0.30),
+                color: fade_color(Color::from_rgba(0.216, 0.780, 0.788, 0.30), p),
             },
             ..Default::default()
         });
 
+        let slide_x = (1.0 - p) * 6.0;
+        let slide_y = (1.0 - p) * 16.0;
         let framed = container(panel_card)
             .padding(Padding {
-                top: 10.0,
-                right: 10.0,
-                bottom: 10.0,
-                left: 6.0,
+                top: 10.0 + slide_y,
+                right: 10.0 + slide_x,
+                bottom: (10.0 - slide_y * 0.45).max(2.0),
+                left: (6.0 - slide_x).max(0.0),
             })
             .style(|_| container::Style::default());
 
@@ -277,7 +342,7 @@ impl cosmic::Application for EonDrawer {
     }
 }
 
-fn app_grid_tile<'a>(app: &'a AppEntry, idx: usize) -> Element<'a, Message> {
+fn app_grid_tile<'a>(app: &'a AppEntry, idx: usize, alpha: f32) -> Element<'a, Message> {
     let icon_widget: Element<'a, Message> = if let Some(path) = &app.icon_path {
         icon::icon(icon::from_path(path.clone())).size(40).into()
     } else {
@@ -294,16 +359,19 @@ fn app_grid_tile<'a>(app: &'a AppEntry, idx: usize) -> Element<'a, Message> {
         icon_badge,
         text(app.short_name.as_str())
             .size(11)
-            .class(theme::Text::Color(Color::from_rgba(0.92, 0.96, 0.98, 0.92)))
+            .class(theme::Text::Color(fade_color(
+                Color::from_rgba(0.92, 0.96, 0.98, 0.92),
+                alpha,
+            )))
             .center(),
     ]
     .spacing(5)
     .align_x(Alignment::Center)
     .width(Length::Fixed(76.0));
 
-    let mk_tile_style = |bg: Option<Color>| widget::button::Style {
-        background: bg.map(Into::into),
-        text_color: Some(Color::WHITE),
+    let mk_tile_style = move |bg: Option<Color>| widget::button::Style {
+        background: bg.map(|c| fade_color(c, alpha).into()),
+        text_color: Some(fade_color(Color::WHITE, alpha)),
         border_radius: Radius::from(10.0),
         ..widget::button::Style::new()
     };
@@ -324,18 +392,18 @@ fn app_grid_tile<'a>(app: &'a AppEntry, idx: usize) -> Element<'a, Message> {
         .into()
 }
 
-fn search_input_style() -> theme::TextInput {
-    let mk = |border_color: Color| widget::text_input::Appearance {
-        background: Color::from_rgba(0.05, 0.07, 0.095, 0.92).into(),
+fn search_input_style(alpha: f32) -> theme::TextInput {
+    let mk = move |border_color: Color| widget::text_input::Appearance {
+        background: fade_color(Color::from_rgba(0.05, 0.07, 0.095, 0.92), alpha).into(),
         border_radius: Radius::from(999.0),
         border_offset: None,
         border_width: 1.5,
-        border_color,
-        label_color: Color::WHITE,
-        placeholder_color: Color::from_rgba(0.75, 0.84, 0.88, 0.68),
+        border_color: fade_color(border_color, alpha),
+        label_color: fade_color(Color::WHITE, alpha),
+        placeholder_color: fade_color(Color::from_rgba(0.75, 0.84, 0.88, 0.68), alpha),
         selected_text_color: Color::from_rgb8(0x09, 0x0E, 0x12),
-        icon_color: Some(CYAN),
-        text_color: Some(Color::WHITE),
+        icon_color: Some(fade_color(CYAN, alpha)),
+        text_color: Some(fade_color(Color::WHITE, alpha)),
         selected_fill: CYAN,
     };
 
@@ -348,5 +416,103 @@ fn search_input_style() -> theme::TextInput {
         hovered: Box::new(move |_| mk(CYAN)),
         focused: Box::new(move |_| mk(CYAN)),
         disabled: Box::new(move |_| mk(border_idle)),
+    }
+}
+
+impl EonDrawer {
+    fn start_popup_open(&mut self, now: Instant) {
+        self.closing_popup = false;
+        let dist = (1.0 - self.popup_anim_val).abs().max(0.15);
+        let dur_ms = (DRAWER_OPEN_MS * dist).max(60.0).round() as u64;
+        self.popup_anim = Some(DrawerAnim {
+            from: self.popup_anim_val,
+            to: 1.0,
+            started_at: now,
+            duration: Duration::from_millis(dur_ms),
+        });
+    }
+
+    fn start_popup_close(&mut self, now: Instant) {
+        self.closing_popup = true;
+        let dist = self.popup_anim_val.abs().max(0.15);
+        let dur_ms = (DRAWER_CLOSE_MS * dist).max(50.0).round() as u64;
+        self.popup_anim = Some(DrawerAnim {
+            from: self.popup_anim_val,
+            to: 0.0,
+            started_at: now,
+            duration: Duration::from_millis(dur_ms),
+        });
+    }
+
+    fn step_popup_anim(&mut self, now: Instant) -> Option<window::Id> {
+        let anim = self.popup_anim?;
+        let total = anim.duration.as_secs_f32().max(0.001);
+        let raw = (now.saturating_duration_since(anim.started_at).as_secs_f32() / total)
+            .clamp(0.0, 1.0);
+        let eased = if anim.to > anim.from {
+            ease_out_cubic(raw)
+        } else {
+            ease_in_cubic(raw)
+        };
+        self.popup_anim_val = (anim.from + (anim.to - anim.from) * eased).clamp(0.0, 1.0);
+        if raw >= 1.0 {
+            self.popup_anim_val = anim.to;
+            self.popup_anim = None;
+            if self.closing_popup {
+                self.closing_popup = false;
+                return self.popup.take();
+            }
+        }
+        None
+    }
+}
+
+fn fade_color(mut color: Color, alpha: f32) -> Color {
+    color.a *= alpha.clamp(0.0, 1.0);
+    color
+}
+
+fn stagger_progress(progress: f32, start: f32, end: f32) -> f32 {
+    let span = (end - start).max(0.001);
+    ((progress - start) / span).clamp(0.0, 1.0)
+}
+
+fn ease_out_cubic(t: f32) -> f32 {
+    let x = 1.0 - t.clamp(0.0, 1.0);
+    1.0 - x * x * x
+}
+
+fn ease_in_cubic(t: f32) -> f32 {
+    let x = t.clamp(0.0, 1.0);
+    x * x * x
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn animates_drawer_open_and_close_lifecycle() {
+        let mut drawer = EonDrawer::default();
+        let pid = window::Id::unique();
+        drawer.popup = Some(pid);
+
+        let t0 = Instant::now();
+        drawer.start_popup_open(t0);
+        assert!(!drawer.closing_popup);
+        assert!(drawer.step_popup_anim(t0 + Duration::from_millis(90)).is_none());
+        assert!(drawer.popup_anim_val > 0.3 && drawer.popup_anim_val < 1.0);
+        assert!(drawer.step_popup_anim(t0 + Duration::from_millis(280)).is_none());
+        assert_eq!(drawer.popup_anim_val, 1.0);
+        assert!(drawer.popup_anim.is_none());
+
+        let t1 = t0 + Duration::from_millis(320);
+        drawer.start_popup_close(t1);
+        assert!(drawer.closing_popup);
+        assert!(drawer.step_popup_anim(t1 + Duration::from_millis(50)).is_none());
+        assert_eq!(drawer.step_popup_anim(t1 + Duration::from_millis(200)), Some(pid));
+        assert!(drawer.popup.is_none());
+        assert!(!drawer.closing_popup);
+        assert_eq!(drawer.popup_anim_val, 0.0);
     }
 }

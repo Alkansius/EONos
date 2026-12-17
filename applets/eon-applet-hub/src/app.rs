@@ -26,6 +26,9 @@ const PANEL_BTN_BG: Color = Color::from_rgba(0.08, 0.09, 0.105, 0.92);
 const INDICATOR_REVEAL_SECS: u64 = 7;
 const MORPH_OPEN_MS: f32 = 380.0;
 const MORPH_CLOSE_MS: f32 = 480.0;
+const POPUP_OPEN_MS: f32 = 210.0;
+const POPUP_CLOSE_MS: f32 = 140.0;
+const TAB_SWITCH_MS: f32 = 160.0;
 
 #[derive(Debug, Clone, Copy)]
 struct MorphAnim {
@@ -59,6 +62,11 @@ pub struct EonHub {
     keyboard_layout: Option<ZcosmicKeyboardLayoutV1>,
     ring_morph: f32,
     morph_anim: Option<MorphAnim>,
+    popup_anim_val: f32,
+    popup_anim: Option<MorphAnim>,
+    closing_popup: bool,
+    tab_anim_val: f32,
+    tab_anim: Option<MorphAnim>,
     indicator_timer_token: u64,
     snapshot_initialized: bool,
 }
@@ -77,6 +85,11 @@ impl Default for EonHub {
             keyboard_layout: None,
             ring_morph: 0.0,
             morph_anim: None,
+            popup_anim_val: 0.0,
+            popup_anim: None,
+            closing_popup: false,
+            tab_anim_val: 1.0,
+            tab_anim: None,
             indicator_timer_token: 0,
             snapshot_initialized: false,
         }
@@ -156,7 +169,7 @@ impl cosmic::Application for EonHub {
                 _ => None,
             }));
         }
-        if self.morph_anim.is_some() {
+        if self.morph_anim.is_some() || self.popup_anim.is_some() || self.tab_anim.is_some() {
             subscriptions.push(
                 cosmic::iced::time::every(Duration::from_millis(16)).map(Message::AnimateTick),
             );
@@ -197,40 +210,56 @@ impl cosmic::Application for EonHub {
             }
             Message::AnimateTick(now) => {
                 self.step_morph(now);
+                self.step_tab_anim(now);
+                if let Some(id) = self.step_popup_anim(now) {
+                    return destroy_popup(id);
+                }
             }
             Message::TogglePopup => {
-                return if let Some(id) = self.popup.take() {
-                    destroy_popup(id)
-                } else {
-                    let Some(main_id) = self.core.main_window_id() else {
-                        return Task::none();
-                    };
-                    let new_id = window::Id::unique();
-                    self.popup.replace(new_id);
-                    let mut popup_settings =
-                        self.core
-                            .applet
-                            .get_popup_settings(main_id, new_id, None, None, None);
-                    popup_settings.positioner.size_limits = Limits::NONE
-                        .min_width(364.0)
-                        .max_width(364.0)
-                        .min_height(320.0)
-                        .max_height(980.0);
-                    get_popup(popup_settings)
+                if self.popup.is_some() && !self.closing_popup {
+                    self.start_popup_close(Instant::now());
+                    return Task::none();
+                }
+                if self.popup.is_some() && self.closing_popup {
+                    self.start_popup_open(Instant::now());
+                    return Task::none();
+                }
+                let Some(main_id) = self.core.main_window_id() else {
+                    return Task::none();
                 };
+                let new_id = window::Id::unique();
+                self.popup.replace(new_id);
+                self.popup_anim_val = 0.0;
+                self.start_popup_open(Instant::now());
+                let mut popup_settings =
+                    self.core
+                        .applet
+                        .get_popup_settings(main_id, new_id, None, None, None);
+                popup_settings.positioner.size_limits = Limits::NONE
+                    .min_width(364.0)
+                    .max_width(364.0)
+                    .min_height(320.0)
+                    .max_height(980.0);
+                return get_popup(popup_settings);
             }
             Message::ClosePopup => {
-                if let Some(id) = self.popup.take() {
-                    return destroy_popup(id);
+                if self.popup.is_some() && !self.closing_popup {
+                    self.start_popup_close(Instant::now());
                 }
             }
             Message::PopupClosed(id) => {
                 if self.popup.as_ref() == Some(&id) {
                     self.popup = None;
+                    self.popup_anim = None;
+                    self.popup_anim_val = 0.0;
+                    self.closing_popup = false;
                 }
             }
             Message::SelectTab(tab) => {
-                self.active_tab = tab;
+                if self.active_tab != tab {
+                    self.active_tab = tab;
+                    self.start_tab_anim(Instant::now());
+                }
             }
             Message::CycleLayout => {
                 let next = (self.layout_index + 1) % self.snapshot.layouts.len().max(1);
@@ -291,11 +320,17 @@ impl cosmic::Application for EonHub {
             Message::OpenSettings(page) => {
                 telemetry::open_settings_page(page);
                 if let Some(id) = self.popup.take() {
+                    self.popup_anim = None;
+                    self.popup_anim_val = 0.0;
+                    self.closing_popup = false;
                     return destroy_popup(id);
                 }
             }
             Message::Power(cmd) => {
                 let close_task = if let Some(id) = self.popup.take() {
+                    self.popup_anim = None;
+                    self.popup_anim_val = 0.0;
+                    self.closing_popup = false;
                     destroy_popup(id)
                 } else {
                     Task::none()
@@ -317,9 +352,25 @@ impl cosmic::Application for EonHub {
 
         let content: Element<'_, Message> = if self.popup.is_some() && !in_overflow {
             // Morph top hub widget into Power / Reboot / Lock controls while drawer is open.
-            let pwr_btn = circle_action_button("system-shutdown-symbolic", true, Message::Power(PowerCmd::Shutdown));
-            let rbt_btn = circle_action_button("system-reboot-symbolic", false, Message::Power(PowerCmd::Reboot));
-            let lck_btn = circle_action_button("system-lock-screen-symbolic", false, Message::Power(PowerCmd::Lock));
+            let bar_alpha = self.popup_anim_val.clamp(0.15, 1.0);
+            let pwr_btn = circle_action_button(
+                "system-shutdown-symbolic",
+                true,
+                bar_alpha,
+                Message::Power(PowerCmd::Shutdown),
+            );
+            let rbt_btn = circle_action_button(
+                "system-reboot-symbolic",
+                false,
+                bar_alpha,
+                Message::Power(PowerCmd::Reboot),
+            );
+            let lck_btn = circle_action_button(
+                "system-lock-screen-symbolic",
+                false,
+                bar_alpha,
+                Message::Power(PowerCmd::Lock),
+            );
             let close_trigger = mouse_area(
                 applet_column::Column::with_children([pwr_btn, rbt_btn, lck_btn])
                     .spacing(6)
@@ -396,6 +447,11 @@ impl cosmic::Application for EonHub {
     }
 
     fn view_window(&self, _id: window::Id) -> Element<'_, Self::Message> {
+        let p = self.popup_anim_val.clamp(0.0, 1.0);
+        let p_header = stagger_progress(p, 0.0, 0.72);
+        let p_controls = stagger_progress(p, 0.10, 0.86);
+        let p_body = stagger_progress(p, 0.18, 1.0) * self.tab_anim_val.clamp(0.0, 1.0);
+
         let net_icon = match self.snapshot.net_kind {
             NetKind::Wifi(4) => "network-wireless-signal-excellent-symbolic",
             NetKind::Wifi(3) => "network-wireless-signal-good-symbolic",
@@ -422,19 +478,22 @@ impl cosmic::Application for EonHub {
         };
 
         // Top compact status header card
-        let status_header = styled_card(
+        let status_header = styled_card_alpha(
             row![
                 text(&self.snapshot.time_str)
                     .size(16)
-                    .class(theme::Text::Color(Color::WHITE)),
+                    .class(theme::Text::Color(fade_color(Color::WHITE, p_header))),
                 text(&self.snapshot.date_str)
                     .size(11)
-                    .class(theme::Text::Color(Color::from_rgba(0.80, 0.85, 0.88, 0.78))),
+                    .class(theme::Text::Color(fade_color(
+                        Color::from_rgba(0.80, 0.85, 0.88, 0.78),
+                        p_header,
+                    ))),
                 space::horizontal(),
                 button::custom(
                     text(self.snapshot.current_layout())
                         .size(11)
-                        .class(theme::Text::Color(CYAN))
+                        .class(theme::Text::Color(fade_color(CYAN, p_header)))
                 )
                 .on_press(Message::CycleLayout)
                 .padding([2, 6])
@@ -444,11 +503,15 @@ impl cosmic::Application for EonHub {
                 icon::from_name(sound_icon).symbolic(true).size(15),
                 text(bat_label)
                     .size(11)
-                    .class(theme::Text::Color(Color::from_rgb8(0x4C, 0xD9, 0x64))),
+                    .class(theme::Text::Color(fade_color(
+                        Color::from_rgb8(0x4C, 0xD9, 0x64),
+                        p_header,
+                    ))),
             ]
             .spacing(7)
             .align_y(Alignment::Center),
             [8, 12],
+            p_header,
         );
 
         // Tabs + Brightness & Volume Sliders card
@@ -507,9 +570,10 @@ impl cosmic::Application for EonHub {
         .spacing(10)
         .align_y(Alignment::Center);
 
-        let controls_card = styled_card(
+        let controls_card = styled_card_alpha(
             column![tabs, brightness_row, volume_row].spacing(10),
             [10, 12],
+            p_controls,
         );
 
         // Lower section: Control Center Settings or Notifications empty/panel card
@@ -589,7 +653,11 @@ impl cosmic::Application for EonHub {
                 ]
                 .spacing(2);
 
-                styled_card(scrollable::vertical(rows).height(Length::Shrink), [10, 10])
+                styled_card_alpha(
+                    scrollable::vertical(rows).height(Length::Shrink),
+                    [10, 10],
+                    p_body,
+                )
             }
             HubTab::Notifications => {
                 let empty_msg = if self.is_uk {
@@ -603,12 +671,19 @@ impl cosmic::Application for EonHub {
                     "Notification settings"
                 };
                 let inner = column![
-                    container(text(notif_label).size(14).class(theme::Text::Color(Color::WHITE)))
-                        .center_x(Length::Fill),
+                    container(
+                        text(notif_label)
+                            .size(14)
+                            .class(theme::Text::Color(fade_color(Color::WHITE, p_body)))
+                    )
+                    .center_x(Length::Fill),
                     container(
                         text(empty_msg)
                             .size(13)
-                            .class(theme::Text::Color(Color::from_rgba(0.85, 0.89, 0.92, 0.65)))
+                            .class(theme::Text::Color(fade_color(
+                                Color::from_rgba(0.85, 0.89, 0.92, 0.65),
+                                p_body,
+                            )))
                     )
                     .center_x(Length::Fill)
                     .center_y(Length::Fixed(180.0)),
@@ -619,33 +694,36 @@ impl cosmic::Application for EonHub {
                         .class(pill_button_class(false)),
                 ]
                 .spacing(10);
-                styled_card(inner, [12, 12])
+                styled_card_alpha(inner, [12, 12], p_body)
             }
         };
 
+        let card_spacing = 8.0 + (1.0 - p) * 6.0;
         let root = column![status_header, controls_card, body_card]
-            .spacing(8)
+            .spacing(card_spacing)
             .padding(10)
             .width(Length::Fixed(348.0));
 
-        let hub_card = container(root).style(|_| container::Style {
-            background: Some(Color::from_rgba(0.04, 0.055, 0.075, 0.88).into()),
-            text_color: Some(Color::WHITE),
-            icon_color: Some(Color::WHITE),
+        let hub_card = container(root).style(move |_| container::Style {
+            background: Some(fade_color(Color::from_rgba(0.04, 0.055, 0.075, 0.88), p).into()),
+            text_color: Some(fade_color(Color::WHITE, p)),
+            icon_color: Some(fade_color(Color::WHITE, p)),
             border: Border {
                 radius: 14.0.into(),
                 width: 1.0,
-                color: Color::from_rgba(0.216, 0.780, 0.788, 0.28),
+                color: fade_color(Color::from_rgba(0.216, 0.780, 0.788, 0.28), p),
             },
             ..Default::default()
         });
 
+        let slide_x = (1.0 - p) * 6.0;
+        let slide_y = (1.0 - p) * 14.0;
         let framed = container(hub_card)
             .padding(Padding {
-                top: 10.0,
-                right: 10.0,
-                bottom: 10.0,
-                left: 6.0,
+                top: 10.0 + slide_y,
+                right: 10.0 + slide_x,
+                bottom: (10.0 - slide_y * 0.4).max(2.0),
+                left: (6.0 - slide_x).max(0.0),
             })
             .style(|_| container::Style::default());
 
@@ -668,6 +746,7 @@ impl cosmic::Application for EonHub {
 fn circle_action_button<'a>(
     icon_name: &'static str,
     highlight_ring: bool,
+    alpha: f32,
     msg: Message,
 ) -> Element<'a, Message> {
     let icon_w = icon::from_name(icon_name).symbolic(true).size(20);
@@ -677,16 +756,22 @@ fn circle_action_button<'a>(
         .center_x(Length::Fixed(42.0))
         .center_y(Length::Fixed(42.0))
         .style(move |_| container::Style {
-            background: Some(PANEL_BTN_BG.into()),
-            icon_color: Some(if highlight_ring { CYAN } else { Color::WHITE }),
+            background: Some(fade_color(PANEL_BTN_BG, alpha).into()),
+            icon_color: Some(fade_color(
+                if highlight_ring { CYAN } else { Color::WHITE },
+                alpha,
+            )),
             border: Border {
                 radius: 21.0.into(),
                 width: if highlight_ring { 2.0 } else { 1.0 },
-                color: if highlight_ring {
-                    CYAN
-                } else {
-                    Color::from_rgba(0.22, 0.45, 0.48, 0.55)
-                },
+                color: fade_color(
+                    if highlight_ring {
+                        CYAN
+                    } else {
+                        Color::from_rgba(0.22, 0.45, 0.48, 0.55)
+                    },
+                    alpha,
+                ),
             },
             ..Default::default()
         });
@@ -774,25 +859,36 @@ fn settings_toggle_row<'a>(
     .into()
 }
 
-fn styled_card<'a>(
+fn styled_card_alpha<'a>(
     content: impl Into<Element<'a, Message>>,
     pad: [u16; 2],
+    alpha: f32,
 ) -> Element<'a, Message> {
     container(content)
         .padding([pad[0], pad[1]])
         .width(Length::Fill)
-        .style(|_| container::Style {
-            background: Some(CARD_BG.into()),
-            text_color: Some(Color::WHITE),
-            icon_color: Some(Color::WHITE),
+        .style(move |_| container::Style {
+            background: Some(fade_color(CARD_BG, alpha).into()),
+            text_color: Some(fade_color(Color::WHITE, alpha)),
+            icon_color: Some(fade_color(Color::WHITE, alpha)),
             border: Border {
                 radius: 12.0.into(),
                 width: 1.0,
-                color: Color::from_rgba(0.216, 0.780, 0.788, 0.30),
+                color: fade_color(Color::from_rgba(0.216, 0.780, 0.788, 0.30), alpha),
             },
             ..Default::default()
         })
         .into()
+}
+
+fn fade_color(mut color: Color, alpha: f32) -> Color {
+    color.a *= alpha.clamp(0.0, 1.0);
+    color
+}
+
+fn stagger_progress(progress: f32, start: f32, end: f32) -> f32 {
+    let span = (end - start).max(0.001);
+    ((progress - start) / span).clamp(0.0, 1.0)
 }
 
 fn pill_button_class(active: bool) -> theme::Button {
@@ -886,6 +982,76 @@ impl EonHub {
             self.morph_anim = None;
         }
     }
+
+    fn start_popup_open(&mut self, now: Instant) {
+        self.closing_popup = false;
+        let dist = (1.0 - self.popup_anim_val).abs().max(0.15);
+        let dur_ms = (POPUP_OPEN_MS * dist).max(60.0).round() as u64;
+        self.popup_anim = Some(MorphAnim {
+            from: self.popup_anim_val,
+            to: 1.0,
+            started_at: now,
+            duration: Duration::from_millis(dur_ms),
+        });
+    }
+
+    fn start_popup_close(&mut self, now: Instant) {
+        self.closing_popup = true;
+        let dist = self.popup_anim_val.abs().max(0.15);
+        let dur_ms = (POPUP_CLOSE_MS * dist).max(50.0).round() as u64;
+        self.popup_anim = Some(MorphAnim {
+            from: self.popup_anim_val,
+            to: 0.0,
+            started_at: now,
+            duration: Duration::from_millis(dur_ms),
+        });
+    }
+
+    fn step_popup_anim(&mut self, now: Instant) -> Option<window::Id> {
+        let anim = self.popup_anim?;
+        let total = anim.duration.as_secs_f32().max(0.001);
+        let raw = (now.saturating_duration_since(anim.started_at).as_secs_f32() / total)
+            .clamp(0.0, 1.0);
+        let eased = if anim.to > anim.from {
+            ease_out_cubic(raw)
+        } else {
+            ease_in_cubic(raw)
+        };
+        self.popup_anim_val = (anim.from + (anim.to - anim.from) * eased).clamp(0.0, 1.0);
+        if raw >= 1.0 {
+            self.popup_anim_val = anim.to;
+            self.popup_anim = None;
+            if self.closing_popup {
+                self.closing_popup = false;
+                return self.popup.take();
+            }
+        }
+        None
+    }
+
+    fn start_tab_anim(&mut self, now: Instant) {
+        self.tab_anim_val = 0.0;
+        self.tab_anim = Some(MorphAnim {
+            from: 0.0,
+            to: 1.0,
+            started_at: now,
+            duration: Duration::from_millis(TAB_SWITCH_MS as u64),
+        });
+    }
+
+    fn step_tab_anim(&mut self, now: Instant) {
+        let Some(anim) = self.tab_anim else {
+            return;
+        };
+        let total = anim.duration.as_secs_f32().max(0.001);
+        let raw = (now.saturating_duration_since(anim.started_at).as_secs_f32() / total)
+            .clamp(0.0, 1.0);
+        self.tab_anim_val = anim.from + (anim.to - anim.from) * ease_out_cubic(raw);
+        if raw >= 1.0 {
+            self.tab_anim_val = anim.to;
+            self.tab_anim = None;
+        }
+    }
 }
 
 fn ease_in_out_cubic(t: f32) -> f32 {
@@ -895,6 +1061,16 @@ fn ease_in_out_cubic(t: f32) -> f32 {
     } else {
         1.0 - (-2.0 * x + 2.0).powi(3) * 0.5
     }
+}
+
+fn ease_out_cubic(t: f32) -> f32 {
+    let x = 1.0 - t.clamp(0.0, 1.0);
+    1.0 - x * x * x
+}
+
+fn ease_in_cubic(t: f32) -> f32 {
+    let x = t.clamp(0.0, 1.0);
+    x * x * x
 }
 
 fn should_reveal_indicators(
@@ -1038,5 +1214,35 @@ mod tests {
         hub.step_morph(t_mid + Duration::from_millis(600));
         assert_eq!(hub.ring_morph, 0.0);
         assert!(hub.morph_anim.is_none());
+    }
+
+    #[test]
+    fn animates_popup_open_close_and_tab_fade() {
+        let mut hub = EonHub::default();
+        let pid = window::Id::unique();
+        hub.popup = Some(pid);
+
+        let t0 = Instant::now();
+        hub.start_popup_open(t0);
+        assert!(!hub.closing_popup);
+        assert!(hub.step_popup_anim(t0 + Duration::from_millis(90)).is_none());
+        assert!(hub.popup_anim_val > 0.3 && hub.popup_anim_val < 1.0);
+        assert!(hub.step_popup_anim(t0 + Duration::from_millis(260)).is_none());
+        assert_eq!(hub.popup_anim_val, 1.0);
+        assert!(hub.popup_anim.is_none());
+
+        let t1 = t0 + Duration::from_millis(300);
+        hub.start_popup_close(t1);
+        assert!(hub.closing_popup);
+        assert!(hub.step_popup_anim(t1 + Duration::from_millis(60)).is_none());
+        assert_eq!(hub.step_popup_anim(t1 + Duration::from_millis(200)), Some(pid));
+        assert!(hub.popup.is_none());
+        assert!(!hub.closing_popup);
+        assert_eq!(hub.popup_anim_val, 0.0);
+
+        hub.start_tab_anim(t1);
+        assert_eq!(hub.tab_anim_val, 0.0);
+        hub.step_tab_anim(t1 + Duration::from_millis(200));
+        assert_eq!(hub.tab_anim_val, 1.0);
     }
 }

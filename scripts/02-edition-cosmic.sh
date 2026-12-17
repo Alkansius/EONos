@@ -228,28 +228,36 @@ fi
 GREETER_SRC="${PROJECT_DIR}/greeter"
 [ -f "${GREETER_SRC}/eon-greeter" ] || die "Missing custom greeter entrypoint: ${GREETER_SRC}/eon-greeter"
 [ -f "${GREETER_SRC}/style.css" ] || die "Missing custom greeter stylesheet: ${GREETER_SRC}/style.css"
-mkdir -p "${ROOTFS}/usr/libexec" "${ROOTFS}/usr/libexec/eon-shims" "${ROOTFS}/usr/share/eon-greeter"
+mkdir -p "${ROOTFS}/usr/libexec" "${ROOTFS}/usr/libexec/eon-shims" "${ROOTFS}/usr/local/bin" "${ROOTFS}/usr/share/eon-greeter"
 install -m 0755 "${GREETER_SRC}/eon-greeter" "${ROOTFS}/usr/libexec/eon-greeter"
 install -m 0644 "${GREETER_SRC}/style.css" "${ROOTFS}/usr/share/eon-greeter/style.css"
 
 cat > "${ROOTFS}/usr/libexec/eon-shims/cosmic-greeter" <<'EOF'
 #!/bin/sh
 # Eon OS session locker shim for cosmic-session: launches custom GTK4 eon-greeter
-# with Gtk4SessionLock preload, falling back cleanly to upstream cosmic-greeter.
+# with libgtk4-layer-shell preload (Gtk4SessionLock), falling back cleanly to upstream cosmic-greeter.
 if [ -n "${GREETD_SOCK:-}" ] && [ -x /usr/libexec/eon-greeter ]; then
     exec /usr/libexec/eon-greeter "$@"
 fi
+LAYER_SHELL_LIB=""
+for _cand in /usr/lib/libgtk4-layer-shell.so.0 /usr/lib/libgtk4-layer-shell.so; do
+    if [ -r "$_cand" ]; then
+        LAYER_SHELL_LIB="$_cand"
+        break
+    fi
+done
 if [ -x /usr/libexec/eon-greeter ] \
-   && [ -r /usr/lib/liblayer-shell-preload.so ] \
+   && [ -n "$LAYER_SHELL_LIB" ] \
    && [ -r /usr/lib/girepository-1.0/Gtk4SessionLock-1.0.typelib ]; then
     export GDK_BACKEND=wayland
     export GTK_THEME="Adwaita:dark"
-    export LD_PRELOAD="/usr/lib/liblayer-shell-preload.so${LD_PRELOAD:+:$LD_PRELOAD}"
+    export LD_PRELOAD="${LAYER_SHELL_LIB}${LD_PRELOAD:+:$LD_PRELOAD}"
     exec /usr/libexec/eon-greeter --locker "$@"
 fi
 exec /usr/bin/cosmic-greeter "$@"
 EOF
 chmod 0755 "${ROOTFS}/usr/libexec/eon-shims/cosmic-greeter"
+ln -sfn /usr/libexec/eon-shims/cosmic-greeter "${ROOTFS}/usr/local/bin/cosmic-greeter"
 
 cat > "${ROOTFS}/usr/libexec/eon-cosmic-greeter-start" <<'EOF'
 #!/bin/sh
@@ -302,9 +310,9 @@ if [ -x /usr/bin/cage ] && [ -x /usr/libexec/eon-greeter ]; then
 fi
 
 if [ -w /run/cosmic-greeter ]; then
-    exec /usr/bin/cosmic-comp cosmic-greeter >>/run/cosmic-greeter/greeter.log 2>&1
+    exec /usr/bin/cosmic-comp /usr/bin/cosmic-greeter >>/run/cosmic-greeter/greeter.log 2>&1
 fi
-exec /usr/bin/cosmic-comp cosmic-greeter >/dev/null 2>&1
+exec /usr/bin/cosmic-comp /usr/bin/cosmic-greeter >/dev/null 2>&1
 EOF
 chmod 0755 "${ROOTFS}/usr/libexec/eon-cosmic-greeter-start"
 
@@ -765,6 +773,70 @@ install -m 0644 "${SCRIPT_DIR}/org.eonos.Update.desktop" "${ROOTFS}/usr/share/ap
 install -m 0644 "${APPLETS_SRC}/desktop/org.eonos.AppletHub.desktop" "${ROOTFS}/usr/share/applications/org.eonos.AppletHub.desktop"
 install -m 0644 "${APPLETS_SRC}/desktop/org.eonos.AppletDrawer.desktop" "${ROOTFS}/usr/share/applications/org.eonos.AppletDrawer.desktop"
 install -m 0644 "$APPS_BTN_ASSET" "${ROOTFS}/usr/share/icons/hicolor/128x128/apps/org.eonos.AppletDrawer.png"
+
+# ---------------------------------------------------------------------------
+# 4c. Build & Install Patched cosmic-comp (Window Open Fade+Scale & Smooth Drag)
+# ---------------------------------------------------------------------------
+COMP_PATCH="${PROJECT_DIR}/patches/cosmic-comp-smooth-animations.patch"
+COSMIC_COMP_TAG="epoch-1.12.0"
+
+if [ "${SKIP_COMP_PATCH:-0}" != "1" ] && [ -f "$COMP_PATCH" ]; then
+    step "02.4c: Building patched cosmic-comp (${COSMIC_COMP_TAG}) with open animations & smooth drag"
+
+    COMP_CACHE_DIR="${BUILD_DIR}/comp-bin"
+    mkdir -p "$COMP_CACHE_DIR" "$CARGO_CACHE_DIR"
+
+    COMP_STAMP="$({
+        printf 'alpine=%s\ntag=%s\n' "$ALPINE_REL" "$COSMIC_COMP_TAG"
+        sha256sum "$COMP_PATCH"
+    } | sha256sum | awk '{print $1}')"
+
+    if [ -x "${COMP_CACHE_DIR}/cosmic-comp" ] && \
+       [ -f "${COMP_CACHE_DIR}/stamp" ] && \
+       [ "$(cat "${COMP_CACHE_DIR}/stamp")" = "$COMP_STAMP" ]; then
+        log "Using cached patched cosmic-comp binary (stamp=${COMP_STAMP:0:12})"
+    else
+        log "Compiling patched cosmic-comp (${COSMIC_COMP_TAG}) inside Alpine 3.25 chroot (first build caches crates)..."
+        chroot_exec apk add --no-cache --virtual .eon-comp-build \
+            cargo rust pkgconf git patch musl-dev \
+            libdisplay-info-dev mesa-dev libdrm-dev libinput-dev pixman-dev \
+            seatd-dev eudev-dev libxkbcommon-dev wayland-dev dbus-dev expat-dev
+
+        rm -rf "${ROOTFS}/tmp/eon-comp-build" "${ROOTFS}/tmp/eon-cargo-home"
+        mkdir -p "${ROOTFS}/tmp/eon-comp-build" "${ROOTFS}/tmp/eon-cargo-home"
+        install -m 0644 "$COMP_PATCH" "${ROOTFS}/tmp/eon-comp-build/smooth-animations.patch"
+
+        if [ -d "${CARGO_CACHE_DIR}/registry" ] || [ -d "${CARGO_CACHE_DIR}/git" ]; then
+            cp -a "${CARGO_CACHE_DIR}/." "${ROOTFS}/tmp/eon-cargo-home/" || true
+        fi
+
+        chroot_exec sh -eu -c "
+            git clone --depth 1 --branch '${COSMIC_COMP_TAG}' https://github.com/pop-os/cosmic-comp.git /tmp/eon-comp-build/src
+            cd /tmp/eon-comp-build/src
+            patch -p1 -i /tmp/eon-comp-build/smooth-animations.patch
+            CARGO_HOME=/tmp/eon-cargo-home \
+            CARGO_NET_GIT_FETCH_WITH_CLI=true \
+                cargo build --release --no-default-features --features logind
+        "
+
+        install -m 0755 "${ROOTFS}/tmp/eon-comp-build/src/target/release/cosmic-comp" "${COMP_CACHE_DIR}/cosmic-comp"
+        printf '%s\n' "$COMP_STAMP" > "${COMP_CACHE_DIR}/stamp"
+
+        mkdir -p "$CARGO_CACHE_DIR"
+        for sub in registry git; do
+            if [ -d "${ROOTFS}/tmp/eon-cargo-home/${sub}" ]; then
+                rm -rf "${CARGO_CACHE_DIR:?}/${sub}"
+                cp -a "${ROOTFS}/tmp/eon-cargo-home/${sub}" "${CARGO_CACHE_DIR}/${sub}"
+            fi
+        done
+
+        rm -rf "${ROOTFS}/tmp/eon-comp-build" "${ROOTFS}/tmp/eon-cargo-home"
+        chroot_exec apk del .eon-comp-build
+    fi
+
+    mkdir -p "${ROOTFS}/usr/local/bin"
+    install -m 0755 "${COMP_CACHE_DIR}/cosmic-comp" "${ROOTFS}/usr/local/bin/cosmic-comp"
+fi
 
 # Install automatic background GitHub OTA updater (active only on disk-installed systems).
 mkdir -p "${ROOTFS}/etc/periodic/hourly" "${ROOTFS}/etc/NetworkManager/dispatcher.d"

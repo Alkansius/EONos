@@ -1,0 +1,366 @@
+--- a/src/shell/grabs/moving.rs
++++ b/src/shell/grabs/moving.rs
+@@ -67,6 +67,8 @@
+ pub type SeatMoveGrabState = Mutex<Option<MoveGrabState>>;
+ 
+ const RESCALE_ANIMATION_DURATION: f64 = 150.0;
++const DRAG_SMOOTH_TAU_SECS: f64 = 0.018;
++const DRAG_SETTLE_EPSILON: f64 = 0.25;
+ 
+ pub struct MoveGrabState {
+     window: CosmicMapped,
+@@ -77,10 +79,43 @@
+     snapping_zone: Option<SnappingZone>,
+     stacking_indicator: Option<(StackHover, Point<i32, Logical>)>,
+     location: Point<f64, Logical>,
++    visual_location: Point<f64, Logical>,
++    last_frame: Instant,
+     cursor_output: Output,
+ }
+ 
+ impl MoveGrabState {
++    pub fn update_smoothing(&mut self) {
++        let now = Instant::now();
++        let dt = now
++            .duration_since(self.last_frame)
++            .as_secs_f64()
++            .clamp(0.0, 0.1);
++        self.last_frame = now;
++        if dt <= 0.0 {
++            return;
++        }
++        let dx = self.location.x - self.visual_location.x;
++        let dy = self.location.y - self.visual_location.y;
++        if dx.abs() <= DRAG_SETTLE_EPSILON && dy.abs() <= DRAG_SETTLE_EPSILON {
++            self.visual_location = self.location;
++        } else {
++            let factor = 1.0 - (-dt / DRAG_SMOOTH_TAU_SECS).exp();
++            self.visual_location.x += dx * factor;
++            self.visual_location.y += dy * factor;
++        }
++    }
++
++    pub fn is_animating(&self) -> bool {
++        let dx = self.location.x - self.visual_location.x;
++        let dy = self.location.y - self.visual_location.y;
++        dx.abs() > DRAG_SETTLE_EPSILON
++            || dy.abs() > DRAG_SETTLE_EPSILON
++            || (self.previous == ManagedLayer::Tiling
++                && Instant::now().duration_since(self.start).as_millis() as f64
++                    < RESCALE_ANIMATION_DURATION)
++    }
++
+     #[profiling::function]
+     pub fn render<R>(
+         &self,
+@@ -110,7 +145,7 @@
+         };
+ 
+         let mut window_geo = self.window.geometry();
+-        window_geo.loc += self.location.to_i32_round() + self.window_offset;
++        window_geo.loc += self.visual_location.to_i32_round() + self.window_offset;
+         if output
+             .geometry()
+             .as_logical()
+@@ -123,7 +158,8 @@
+         let output_scale: Scale<f64> = output.current_scale().fractional_scale().into();
+         let scaling_offset =
+             self.window_offset - self.window_offset.to_f64().upscale(scale).to_i32_round();
+-        let render_location = self.location.to_i32_round() - output.geometry().loc.as_logical()
++        let render_location = self.visual_location.to_i32_round()
++            - output.geometry().loc.as_logical()
+             + self.window_offset
+             - scaling_offset;
+ 
+@@ -853,6 +889,8 @@
+             snapping_zone: None,
+             previous: previous_layer,
+             location: start_data.location(),
++            visual_location: start_data.location(),
++            last_frame: Instant::now(),
+             cursor_output: cursor_output.clone(),
+         };
+ 
+@@ -920,6 +958,9 @@
+                 if grab_state.window.alive() {
+                     let window_location =
+                         (grab_state.location.to_i32_round() + grab_state.window_offset).as_global();
++                    let visual_window_location = (grab_state.visual_location.to_i32_round()
++                        + grab_state.window_offset)
++                        .as_global();
+                     let mut shell = state.common.shell.write();
+ 
+                     let workspace_handle = shell.active_space(&output).unwrap().handle;
+@@ -964,9 +1005,10 @@
+                             ));
+                             let theme = shell.theme.clone();
+                             let workspace = shell.active_space_mut(&output).unwrap();
+-                            let (window, location) = workspace.floating_layer.drop_window(
++                            let (window, location) = workspace.floating_layer.drop_window_smooth(
+                                 grab_state.window,
+                                 window_location.to_local(&workspace.output),
++                                visual_window_location.to_local(&workspace.output),
+                             );
+ 
+                             if matches!(previous, ManagedLayer::Floating)
+--- a/src/shell/layout/floating/mod.rs
++++ b/src/shell/layout/floating/mod.rs
+@@ -54,6 +54,9 @@
+ 
+ pub const ANIMATION_DURATION: Duration = Duration::from_millis(200);
+ pub const MINIMIZE_ANIMATION_DURATION: Duration = Duration::from_millis(320);
++const OPEN_ANIMATION_DURATION: Duration = Duration::from_millis(220);
++const OPEN_INITIAL_SCALE: f32 = 0.90;
++const DRAG_SETTLE_DURATION: Duration = Duration::from_millis(130);
+ const SHAKE_ANIMATION_DURATION: Duration = Duration::from_millis(320);
+ const SHAKE_AMPLITUDE: f32 = 10.0;
+ 
+@@ -85,6 +88,14 @@
+         previous_geometry: Rectangle<i32, Local>,
+         target_geometry: Rectangle<i32, Local>,
+     },
++    Open {
++        start: Instant,
++        previous_geometry: Rectangle<i32, Local>,
++    },
++    DragSettle {
++        start: Instant,
++        previous_geometry: Rectangle<i32, Local>,
++    },
+     Shake {
+         start: Instant,
+         geometry: Rectangle<i32, Local>,
+@@ -97,13 +108,35 @@
+             Animation::Tiled { start, .. } => start,
+             Animation::Minimize { start, .. } => start,
+             Animation::Unminimize { start, .. } => start,
++            Animation::Open { start, .. } => start,
++            Animation::DragSettle { start, .. } => start,
+             Animation::Shake { start, .. } => start,
+         }
+     }
+ 
++    fn duration(&self) -> Duration {
++        match self {
++            Animation::Tiled { .. } => ANIMATION_DURATION,
++            Animation::Minimize { .. } | Animation::Unminimize { .. } => {
++                MINIMIZE_ANIMATION_DURATION
++            }
++            Animation::Open { .. } => OPEN_ANIMATION_DURATION,
++            Animation::DragSettle { .. } => DRAG_SETTLE_DURATION,
++            Animation::Shake { .. } => SHAKE_ANIMATION_DURATION,
++        }
++    }
++
+     fn alpha(&self) -> f32 {
+         match self {
+-            Animation::Tiled { .. } | Animation::Shake { .. } => 1.0,
++            Animation::Tiled { .. } | Animation::DragSettle { .. } | Animation::Shake { .. } => 1.0,
++            Animation::Open { start, .. } => {
++                let percentage = Instant::now()
++                    .duration_since(*start)
++                    .min(OPEN_ANIMATION_DURATION)
++                    .as_secs_f32()
++                    / OPEN_ANIMATION_DURATION.as_secs_f32();
++                ease(EaseOutCubic, 0.0, 1.0, (percentage * 1.35).min(1.0))
++            }
+             Animation::Minimize { start, .. } => {
+                 let percentage = Instant::now()
+                     .duration_since(*start)
+@@ -134,6 +167,12 @@
+             Animation::Unminimize {
+                 previous_geometry, ..
+             } => previous_geometry,
++            Animation::Open {
++                previous_geometry, ..
++            }
++            | Animation::DragSettle {
++                previous_geometry, ..
++            } => previous_geometry,
+             Animation::Shake { geometry, .. } => geometry,
+         }
+     }
+@@ -167,6 +206,8 @@
+             | Animation::Unminimize {
+                 target_geometry, ..
+             } => (MINIMIZE_ANIMATION_DURATION, *target_geometry),
++            Animation::Open { .. } => (OPEN_ANIMATION_DURATION, current_geometry),
++            Animation::DragSettle { .. } => (DRAG_SETTLE_DURATION, current_geometry),
+             Animation::Tiled { .. } => {
+                 let target_geometry = if let Some(target_rect) =
+                     tiled_state.map(|state| state.relative_geometry(output_geometry, gaps))
+@@ -184,13 +225,23 @@
+         let progress =
+             now.duration_since(start).min(duration).as_secs_f64() / duration.as_secs_f64();
+ 
+-        ease(
+-            EaseInOutCubic,
+-            EaseRectangle(previous_rect),
+-            EaseRectangle(target_rect),
+-            progress,
+-        )
+-        .unwrap()
++        if matches!(self, Animation::Open { .. } | Animation::DragSettle { .. }) {
++            ease(
++                EaseOutCubic,
++                EaseRectangle(previous_rect),
++                EaseRectangle(target_rect),
++                progress,
++            )
++            .unwrap()
++        } else {
++            ease(
++                EaseInOutCubic,
++                EaseRectangle(previous_rect),
++                EaseRectangle(target_rect),
++                progress,
++            )
++            .unwrap()
++        }
+     }
+ }
+ 
+@@ -411,6 +462,8 @@
+                     }
+                     Animation::Minimize { .. }
+                     | Animation::Tiled { .. }
++                    | Animation::Open { .. }
++                    | Animation::DragSettle { .. }
+                     | Animation::Shake { .. } => {}
+                 }
+             } else {
+@@ -662,6 +715,20 @@
+                     previous_geometry,
+                 },
+             );
++        } else if !mapped.moved_since_mapped.load(Ordering::SeqCst)
++            && win_geo.size.w > 0
++            && win_geo.size.h > 0
++        {
++            let target_geometry = Rectangle::new(position, win_geo.size);
++            let previous_geometry = scaled_centered_rect(target_geometry, OPEN_INITIAL_SCALE);
++            self.animations.insert(
++                mapped.clone(),
++                Animation::Open {
++                    start: Instant::now(),
++                    previous_geometry,
++                },
++            );
++            self.dirty.store(true, Ordering::SeqCst);
+         }
+         self.space.map_element(mapped, position.as_logical(), false);
+         self.space.refresh();
+@@ -785,6 +852,37 @@
+         }
+     }
+ 
++    pub fn drop_window_smooth(
++        &mut self,
++        window: CosmicMapped,
++        position: Point<i32, Local>,
++        visual_position: Point<i32, Local>,
++    ) -> (CosmicMapped, Point<i32, Local>) {
++        let was_stack = self
++            .hovered_stack
++            .as_ref()
++            .is_some_and(|(stack, _)| stack != &window && stack.alive());
++        let (mapped, dropped_pos) = self.drop_window(window, position);
++        if !was_stack && visual_position != dropped_pos {
++            let size = self
++                .space
++                .element_geometry(&mapped)
++                .map(|g| g.size.as_local())
++                .unwrap_or_else(|| mapped.geometry().size.as_local());
++            if size.w > 0 && size.h > 0 {
++                self.animations.insert(
++                    mapped.clone(),
++                    Animation::DragSettle {
++                        start: Instant::now(),
++                        previous_geometry: Rectangle::new(visual_position, size),
++                    },
++                );
++                self.dirty.store(true, Ordering::SeqCst);
++            }
++        }
++        (mapped, dropped_pos)
++    }
++
+     pub fn element_geometry(&self, elem: &CosmicMapped) -> Option<Rectangle<i32, Local>> {
+         self.space.element_geometry(elem).map(RectExt::as_local)
+     }
+@@ -1460,14 +1558,8 @@
+ 
+     pub fn update_animation_state(&mut self) {
+         let was_empty = self.animations.is_empty();
+-        self.animations.retain(|_, anim| {
+-            let duration = match anim {
+-                Animation::Tiled { .. } => ANIMATION_DURATION,
+-                Animation::Shake { .. } => SHAKE_ANIMATION_DURATION,
+-                _ => MINIMIZE_ANIMATION_DURATION,
+-            };
+-            Instant::now().duration_since(*anim.start()) < duration
+-        });
++        self.animations
++            .retain(|_, anim| Instant::now().duration_since(*anim.start()) < anim.duration());
+         if self.animations.is_empty() != was_empty {
+             self.dirty.store(true, Ordering::SeqCst);
+         }
+@@ -1602,8 +1694,8 @@
+ 
+                 let buffer_size = elem.geometry().size;
+                 let scale = Scale {
+-                    x: geometry.size.w as f64 / buffer_size.w as f64,
+-                    y: geometry.size.h as f64 / buffer_size.h as f64,
++                    x: geometry.size.w as f64 / buffer_size.w.max(1) as f64,
++                    y: geometry.size.h as f64 / buffer_size.h.max(1) as f64,
+                 };
+ 
+                 Some(move |element| match element {
+@@ -1757,3 +1849,14 @@
+         (g.0 as i32, g.1 as i32)
+     }
+ }
++
++fn scaled_centered_rect(rect: Rectangle<i32, Local>, scale: f32) -> Rectangle<i32, Local> {
++    let w = ((rect.size.w as f32) * scale).round().max(1.0) as i32;
++    let h = ((rect.size.h as f32) * scale).round().max(1.0) as i32;
++    let dx = (rect.size.w - w) / 2;
++    let dy = (rect.size.h - h) / 2;
++    Rectangle::new(
++        Point::from((rect.loc.x + dx, rect.loc.y + dy)),
++        Size::from((w, h)),
++    )
++}
+--- a/src/shell/mod.rs
++++ b/src/shell/mod.rs
+@@ -2448,6 +2448,16 @@
+                 seat.user_data()
+                     .get::<crate::backend::render::cursor::CursorState>()
+                     .is_some_and(|state| state.lock().unwrap().is_magnifying())
++                    || seat
++                        .user_data()
++                        .get::<SeatMoveGrabState>()
++                        .is_some_and(|state| {
++                            state
++                                .lock()
++                                .unwrap()
++                                .as_ref()
++                                .is_some_and(|grab| grab.is_animating())
++                        })
+             })
+     }
+ 
+@@ -2456,6 +2466,13 @@
+         for set in self.workspaces.sets.values_mut() {
+             set.sticky_layer.update_animation_state();
+         }
++        for seat in &self.seats {
++            if let Some(state) = seat.user_data().get::<SeatMoveGrabState>()
++                && let Some(grab) = state.lock().unwrap().as_mut()
++            {
++                grab.update_smoothing();
++            }
++        }
+         for workspace in self.workspaces.spaces_mut() {
+             clients.extend(workspace.update_animations());
+         }

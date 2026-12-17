@@ -429,31 +429,39 @@ if [ -x /usr/bin/cage ] && [ -x /usr/libexec/eon-greeter ]; then
 fi
 
 if [ -w /run/cosmic-greeter ]; then
-    exec /usr/bin/cosmic-comp cosmic-greeter >>/run/cosmic-greeter/greeter.log 2>&1
+    exec /usr/bin/cosmic-comp /usr/bin/cosmic-greeter >>/run/cosmic-greeter/greeter.log 2>&1
 fi
-exec /usr/bin/cosmic-comp cosmic-greeter >/dev/null 2>&1
+exec /usr/bin/cosmic-comp /usr/bin/cosmic-greeter >/dev/null 2>&1
 EOF_GREETER_START
         chmod 0755 /usr/libexec/eon-cosmic-greeter-start
 
-        mkdir -p /usr/libexec/eon-shims
+        mkdir -p /usr/libexec/eon-shims /usr/local/bin
         cat > /usr/libexec/eon-shims/cosmic-greeter <<'EOF_LOCK_SHIM'
 #!/bin/sh
 # Eon OS session locker shim for cosmic-session: launches custom GTK4 eon-greeter
-# with Gtk4SessionLock preload, falling back cleanly to upstream cosmic-greeter.
+# with libgtk4-layer-shell preload (Gtk4SessionLock), falling back cleanly to upstream cosmic-greeter.
 if [ -n "${GREETD_SOCK:-}" ] && [ -x /usr/libexec/eon-greeter ]; then
     exec /usr/libexec/eon-greeter "$@"
 fi
+LAYER_SHELL_LIB=""
+for _cand in /usr/lib/libgtk4-layer-shell.so.0 /usr/lib/libgtk4-layer-shell.so; do
+    if [ -r "$_cand" ]; then
+        LAYER_SHELL_LIB="$_cand"
+        break
+    fi
+done
 if [ -x /usr/libexec/eon-greeter ] \
-   && [ -r /usr/lib/liblayer-shell-preload.so ] \
+   && [ -n "$LAYER_SHELL_LIB" ] \
    && [ -r /usr/lib/girepository-1.0/Gtk4SessionLock-1.0.typelib ]; then
     export GDK_BACKEND=wayland
     export GTK_THEME="Adwaita:dark"
-    export LD_PRELOAD="/usr/lib/liblayer-shell-preload.so${LD_PRELOAD:+:$LD_PRELOAD}"
+    export LD_PRELOAD="${LAYER_SHELL_LIB}${LD_PRELOAD:+:$LD_PRELOAD}"
     exec /usr/libexec/eon-greeter --locker "$@"
 fi
 exec /usr/bin/cosmic-greeter "$@"
 EOF_LOCK_SHIM
         chmod 0755 /usr/libexec/eon-shims/cosmic-greeter
+        ln -sfn /usr/libexec/eon-shims/cosmic-greeter /usr/local/bin/cosmic-greeter
 
         if [ -f /usr/libexec/eon-start-cosmic ] && ! grep -q '/usr/libexec/eon-shims' /usr/libexec/eon-start-cosmic; then
             awk '

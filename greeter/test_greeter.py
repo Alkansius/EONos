@@ -250,14 +250,31 @@ class DiscoveryAndAssetsTests(unittest.TestCase):
 
     def test_strip_preload_lib(self) -> None:
         self.assertEqual(
+            greeter.strip_preload_lib("/usr/lib/libgtk4-layer-shell.so.0"),
+            "",
+        )
+        self.assertEqual(
             greeter.strip_preload_lib("/usr/lib/liblayer-shell-preload.so"),
             "",
         )
         self.assertEqual(
             greeter.strip_preload_lib(
-                "/usr/lib/liblayer-shell-preload.so:/usr/lib/other.so /tmp/libx.so"
+                "/usr/lib/libgtk4-layer-shell.so.0:/usr/lib/liblayer-shell-preload.so:/usr/lib/other.so /tmp/libx.so"
             ),
             "/usr/lib/other.so:/tmp/libx.so",
+        )
+
+    def test_wants_locker_mode(self) -> None:
+        self.assertTrue(greeter._wants_locker_mode(["--locker"], {}))
+        self.assertTrue(greeter._wants_locker_mode(["--lock-now"], {}))
+        self.assertTrue(greeter._wants_locker_mode([], {"WAYLAND_DISPLAY": "wayland-1"}))
+        self.assertFalse(
+            greeter._wants_locker_mode(
+                [], {"WAYLAND_DISPLAY": "wayland-1", "GREETD_SOCK": "/run/greetd.sock"}
+            )
+        )
+        self.assertFalse(
+            greeter._wants_locker_mode(["--preview-lock"], {"WAYLAND_DISPLAY": "wayland-1"})
         )
 
     def test_discover_current_user_by_uid(self) -> None:
@@ -385,6 +402,11 @@ class DiscoveryAndAssetsTests(unittest.TestCase):
             )
             self.assertFalse(win._prev_user_btn.get_visible())
             self.assertIsNotNone(win._clock_source_id)
+            self.assertFalse(win._power_revealer.get_reveal_child())
+            win._power_btn.set_active(True)
+            self.assertTrue(win._power_revealer.get_reveal_child())
+            win._power_btn.set_active(False)
+            self.assertFalse(win._power_revealer.get_reveal_child())
             win._on_submit()
             ctx = greeter.GLib.MainContext.default()
             deadline = greeter.GLib.get_monotonic_time() + 500_000

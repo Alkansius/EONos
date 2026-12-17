@@ -19,7 +19,35 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-import gi
+def _wants_locker_mode(argv: list[str], env: dict[str, str] | os._Environ[str]) -> bool:
+    if "--preview" in argv or "--preview-lock" in argv:
+        return False
+    return (
+        "--locker" in argv
+        or "--lock-now" in argv
+        or (not env.get("GREETD_SOCK") and bool(env.get("WAYLAND_DISPLAY")))
+    )
+
+
+def _preload_gtk4_layer_shell() -> None:
+    """Load libgtk4-layer-shell before GI/GTK initializes libwayland-client."""
+    for lib_name in (
+        "/usr/lib/libgtk4-layer-shell.so.0",
+        "libgtk4-layer-shell.so.0",
+        "/usr/lib/libgtk4-layer-shell.so",
+        "libgtk4-layer-shell.so",
+    ):
+        try:
+            ctypes.CDLL(lib_name)
+            return
+        except OSError:
+            continue
+
+
+if __name__ == "__main__" and _wants_locker_mode(sys.argv[1:], os.environ):
+    _preload_gtk4_layer_shell()
+
+import gi  # noqa: E402
 
 gi.require_version("Gdk", "4.0")
 gi.require_version("Gio", "2.0")
@@ -30,7 +58,11 @@ from gi.repository import Gdk, Gio, GLib, Graphene, Gsk, Gtk  # noqa: E402
 
 APP_ID = "org.eonos.Greeter"
 LOCKER_APP_ID = "org.eonos.Locker"
-LAYER_SHELL_PRELOAD = "/usr/lib/liblayer-shell-preload.so"
+LAYER_SHELL_PRELOAD = "/usr/lib/libgtk4-layer-shell.so.0"
+PRELOAD_STRIP_PREFIXES = (
+    "libgtk4-layer-shell.so",
+    "liblayer-shell-preload.so",
+)
 UPSTREAM_COSMIC_GREETER = "/usr/bin/cosmic-greeter"
 DEFAULT_SESSION_CMD = ["/usr/libexec/eon-start-cosmic"]
 DEFAULT_SESSION_ENV = [
@@ -449,13 +481,21 @@ def discover_current_user(
 
 
 def strip_preload_lib(
-    preload: str, target_basename: str = "liblayer-shell-preload.so"
+    preload: str, target_basename: str | None = None
 ) -> str:
-    """Remove a preloaded library basename from LD_PRELOAD cleanly."""
+    """Remove preloaded layer-shell libraries (or a specific basename) from LD_PRELOAD."""
     if not preload:
         return ""
     tokens = [tok for part in preload.split(":") for tok in part.split() if tok]
-    kept = [tok for tok in tokens if os.path.basename(tok) != target_basename]
+    kept: list[str] = []
+    for tok in tokens:
+        base = os.path.basename(tok)
+        if target_basename is not None:
+            if base == target_basename:
+                continue
+        elif any(base == pref or base.startswith(f"{pref}.") for pref in PRELOAD_STRIP_PREFIXES):
+            continue
+        kept.append(tok)
     return ":".join(kept)
 
 
@@ -531,21 +571,25 @@ def resolve_style_path() -> Path | None:
 
 
 def resolve_wallpaper_path(cosmic_bg_config: Path | None = None) -> Path | None:
-    bg_cfg = (
-        cosmic_bg_config
-        if cosmic_bg_config is not None
-        else Path.home() / ".config/cosmic/com.system76.CosmicBackground/v1/all"
-    )
-    try:
-        if bg_cfg.is_file():
-            raw = bg_cfg.read_text(encoding="utf-8", errors="ignore")
-            match = re.search(r'Path\(\s*"([^"]+)"\s*\)', raw)
-            if match:
-                configured = Path(match.group(1))
-                if configured.is_file() and os.access(configured, os.R_OK):
-                    return configured
-    except OSError:
-        pass
+    if cosmic_bg_config is not None:
+        bg_configs = [cosmic_bg_config]
+    else:
+        home = Path.home()
+        bg_configs = [
+            home / ".config/cosmic/com.system76.CosmicBackground/v1/all",
+            home / ".config/cosmic/com.system76.CosmicBackground.Dark/v1/all",
+            home / ".local/state/cosmic/com.system76.CosmicBackground/v1/wallpapers",
+        ]
+    for bg_cfg in bg_configs:
+        try:
+            if bg_cfg.is_file():
+                raw = bg_cfg.read_text(encoding="utf-8", errors="ignore")
+                for match in re.finditer(r'Path\(\s*"([^"]+)"\s*\)', raw):
+                    configured = Path(match.group(1))
+                    if configured.is_file() and os.access(configured, os.R_OK):
+                        return configured
+        except OSError:
+            continue
 
     repo_root = Path(__file__).resolve().parent.parent
     direct_candidates = [
@@ -882,26 +926,22 @@ class EonGreeterWindow(Gtk.ApplicationWindow):
         center_box.append(card_overlay)
         root_overlay.add_overlay(center_box)
 
-        # Bottom-right circular power menu button.
-        power_btn = Gtk.MenuButton()
-        power_btn.add_css_class("eon-power-btn")
-        power_btn.set_size_request(40, 40)
-        power_btn.set_halign(Gtk.Align.END)
-        power_btn.set_valign(Gtk.Align.END)
-        power_btn.set_margin_end(28)
-        power_btn.set_margin_bottom(24)
-        power_icon = make_svg_texture(POWER_SVG)
-        if power_icon is not None:
-            power_img = Gtk.Image.new_from_paintable(power_icon)
-            power_img.set_pixel_size(18)
-            power_btn.set_child(power_img)
-        else:
-            power_btn.set_icon_name("system-shutdown-symbolic")
+        # Bottom-right circular power button with in-window overlay menu.
+        # Avoids Gtk.Popover (xdg_popup), which ext-session-lock-v1 surfaces cannot display.
+        power_container = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        power_container.set_halign(Gtk.Align.END)
+        power_container.set_valign(Gtk.Align.END)
+        power_container.set_margin_end(28)
+        power_container.set_margin_bottom(24)
 
-        popover = Gtk.Popover()
-        popover.add_css_class("eon-power-popover")
-        popover.set_position(Gtk.PositionType.TOP)
-        pop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self._power_revealer = Gtk.Revealer()
+        self._power_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_UP)
+        self._power_revealer.set_transition_duration(160)
+        self._power_revealer.set_reveal_child(False)
+        self._power_revealer.set_halign(Gtk.Align.END)
+
+        menu_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        menu_box.add_css_class("eon-power-menu")
         power_items = (
             [
                 ("poweroff", "Вимкнути"),
@@ -918,11 +958,30 @@ class EonGreeterWindow(Gtk.ApplicationWindow):
         for act, title in power_items:
             btn = Gtk.Button(label=title)
             btn.add_css_class("eon-power-item")
-            btn.connect("clicked", self._on_power_clicked, popover, act)
-            pop_box.append(btn)
-        popover.set_child(pop_box)
-        power_btn.set_popover(popover)
-        root_overlay.add_overlay(power_btn)
+            btn.connect("clicked", self._on_power_clicked, act)
+            menu_box.append(btn)
+        self._power_revealer.set_child(menu_box)
+
+        self._power_btn = Gtk.ToggleButton()
+        self._power_btn.add_css_class("eon-power-btn")
+        self._power_btn.set_size_request(40, 40)
+        self._power_btn.set_halign(Gtk.Align.END)
+        power_icon = make_svg_texture(POWER_SVG)
+        if power_icon is not None:
+            power_img = Gtk.Image.new_from_paintable(power_icon)
+            power_img.set_pixel_size(18)
+            self._power_btn.set_child(power_img)
+        else:
+            self._power_btn.set_icon_name("system-shutdown-symbolic")
+        self._power_btn.connect("toggled", self._on_power_toggled)
+
+        power_container.append(self._power_revealer)
+        power_container.append(self._power_btn)
+        root_overlay.add_overlay(power_container)
+
+        backdrop_click = Gtk.GestureClick()
+        backdrop_click.connect("pressed", self._on_backdrop_clicked)
+        wallpaper.add_controller(backdrop_click)
 
         self._fallback_avatar_tex = make_svg_texture(AVATAR_FALLBACK_SVG)
         self._apply_current_user()
@@ -955,6 +1014,10 @@ class EonGreeterWindow(Gtk.ApplicationWindow):
         _state: Gdk.ModifierType,
     ) -> bool:
         if keyval == Gdk.KEY_Escape:
+            if self._power_btn.get_active():
+                self._power_btn.set_active(False)
+                self._password_entry.grab_focus()
+                return True
             self._password_entry.set_text("")
             self._clear_error()
             return True
@@ -1006,8 +1069,17 @@ class EonGreeterWindow(Gtk.ApplicationWindow):
         self._password_entry.set_sensitive(not busy)
         self._submit_btn.set_sensitive(not busy)
 
-    def _on_power_clicked(self, _btn: Gtk.Button, popover: Gtk.Popover, action: str) -> None:
-        popover.popdown()
+    def _on_power_toggled(self, btn: Gtk.ToggleButton) -> None:
+        self._power_revealer.set_reveal_child(btn.get_active())
+
+    def _on_backdrop_clicked(self, *_args: object) -> None:
+        if self._power_btn.get_active():
+            self._power_btn.set_active(False)
+        if not self._destroyed:
+            self._password_entry.grab_focus()
+
+    def _on_power_clicked(self, _btn: Gtk.Button, action: str) -> None:
+        self._power_btn.set_active(False)
         if self._preview and not self._sock_path and not self._lock_mode:
             return
         run_power_action(action)
@@ -1203,9 +1275,15 @@ class LogindSessionMonitor:
                 1500,
                 None,
             )
-            for _sid, s_uid, _user, _seat, obj_path in res.unpack()[0]:
+            fallback_path: str | None = None
+            for _sid, s_uid, _user, seat, obj_path in res.unpack()[0]:
                 if s_uid == uid:
-                    return obj_path
+                    if seat:
+                        return obj_path
+                    if fallback_path is None:
+                        fallback_path = obj_path
+            if fallback_path is not None:
+                return fallback_path
         except Exception:
             pass
         return None
@@ -1434,6 +1512,9 @@ class EonLockerApp(Gtk.Application):
             self._is_locked = True
             if self._pending_sleep_release:
                 self._release_sleep_if_needed()
+            for win in list(self._windows):
+                if not win._destroyed:
+                    win._password_entry.grab_focus()
 
         def on_unlocked(_inst) -> None:
             self._is_locked = False
@@ -1448,7 +1529,14 @@ class EonLockerApp(Gtk.Application):
                     self._held = False
                 self.quit()
 
+        failed_handled = False
+
         def on_failed(_inst) -> None:
+            nonlocal failed_handled
+            if failed_handled:
+                return
+            failed_handled = True
+            print("eon-greeter: ext-session-lock-v1 lock request failed.", file=sys.stderr)
             self._is_locked = False
             self._lock_instance = None
             self._windows.clear()
@@ -1498,11 +1586,7 @@ def main(argv: list[str] | None = None) -> int:
     if "--preview-lock" in args:
         return EonGreeterApp(preview=True, lock_preview=True).run(None)
 
-    want_locker = (
-        "--locker" in args
-        or "--lock-now" in args
-        or (not os.environ.get("GREETD_SOCK") and bool(os.environ.get("WAYLAND_DISPLAY")))
-    )
+    want_locker = _wants_locker_mode(args, os.environ)
     if want_locker:
         sl_mod = load_session_lock_module()
         Gtk.init()

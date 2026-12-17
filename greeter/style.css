@@ -124,14 +124,8 @@ button.eon-submit-btn:disabled {
     margin-top: 6px;
 }
 
-menubutton.eon-power-btn {
-    padding: 0;
-    border: none;
-    background: transparent;
-    box-shadow: none;
-}
-
-menubutton.eon-power-btn > button {
+button.eon-power-btn,
+togglebutton.eon-power-btn {
     min-width: 40px;
     min-height: 40px;
     padding: 0;
@@ -142,26 +136,23 @@ menubutton.eon-power-btn > button {
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
 }
 
-menubutton.eon-power-btn > button:hover {
+button.eon-power-btn:hover,
+togglebutton.eon-power-btn:hover {
     background-color: rgba(55, 199, 201, 0.18);
 }
 
-menubutton.eon-power-btn > button:active,
-menubutton.eon-power-btn > button:checked {
+button.eon-power-btn:active,
+togglebutton.eon-power-btn:active,
+togglebutton.eon-power-btn:checked {
     background-color: rgba(55, 199, 201, 0.30);
 }
 
-popover.eon-power-popover > contents {
+.eon-power-menu {
     background-color: rgba(14, 19, 24, 0.94);
     border: 1px solid rgba(55, 199, 201, 0.45);
     border-radius: 12px;
     padding: 6px;
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
-}
-
-popover.eon-power-popover > arrow {
-    background-color: rgba(14, 19, 24, 0.94);
-    border: 1px solid rgba(55, 199, 201, 0.45);
 }
 
 .eon-power-item {
