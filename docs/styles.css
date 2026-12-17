@@ -1,10 +1,10 @@
 :root {
-  --bg-deep: #04070a;
+  --bg-deep: #04090e;
   --bg-elevated: #0a1016;
-  --tile-bg: linear-gradient(155deg, rgba(10, 17, 24, 0.64) 0%, rgba(6, 11, 17, 0.74) 100%);
-  --tile-bg-soft: rgba(10, 16, 23, 0.62);
-  --tile-border: rgba(255, 255, 255, 0.12);
-  --tile-border-hover: rgba(62, 195, 228, 0.48);
+  --tile-bg: linear-gradient(155deg, rgba(8, 16, 24, 0.56) 0%, rgba(5, 10, 16, 0.68) 100%);
+  --tile-bg-soft: rgba(8, 15, 22, 0.56);
+  --tile-border: rgba(255, 255, 255, 0.14);
+  --tile-border-hover: rgba(62, 195, 228, 0.55);
   --cyan-bright: #3ec3e4;
   --cyan: #37c7c9;
   --cyan-glow: rgba(55, 199, 201, 0.22);
@@ -35,33 +35,45 @@ body {
   min-height: 100vh;
   font-family: var(--font-sans);
   color: var(--text-main);
-  background-color: var(--bg-deep);
+  background: transparent;
   line-height: 1.55;
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
 }
 
-/* Signature Eon OS cyan-wave wallpaper canvas */
+/* Blurred Eon OS cyan-wave wallpaper backdrop (overscanned to avoid blur edge seams) */
 .page-bg {
   position: fixed;
-  inset: 0;
-  z-index: -2;
+  inset: -48px;
+  z-index: 0;
   background-color: var(--bg-deep);
-  background-image:
-    radial-gradient(ellipse 68% 45% at 50% -5%, rgba(62, 195, 228, 0.12), transparent 65%),
-    linear-gradient(180deg, rgba(4, 10, 16, 0.24) 0%, rgba(4, 10, 16, 0.38) 55%, rgba(4, 9, 14, 0.56) 100%),
-    url("assets/wallpaper-hero.jpg");
+  background-image: url("assets/wallpaper-hero.jpg");
   background-size: cover;
-  background-position: center center;
+  background-position: 55% 65%;
   background-repeat: no-repeat;
+  filter: blur(22px) saturate(1.25) brightness(0.86);
+  transform: scale(1.1);
   pointer-events: none;
-  transition: background-image 240ms ease, background-color 240ms ease;
+  transition: filter 260ms ease, background-color 260ms ease;
+}
+
+.page-bg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(3, 8, 14, 0.22) 0%,
+    rgba(3, 8, 14, 0.28) 55%,
+    rgba(3, 8, 14, 0.42) 100%
+  );
+  transition: background 260ms ease;
 }
 
 .page-grid-overlay {
   position: fixed;
   inset: 0;
-  z-index: -1;
+  z-index: 0;
   background-image: radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px);
   background-size: 28px 28px;
   mask-image: radial-gradient(ellipse 85% 75% at 50% 20%, #000 35%, transparent 100%);
@@ -168,10 +180,11 @@ button {
 }
 
 .nav-links a {
-  padding: 7px 12px;
+  padding: 7px 11px;
   border-radius: var(--radius-pill);
   font-size: 13.5px;
   font-weight: 500;
+  white-space: nowrap;
   color: var(--text-muted);
   transition: color 160ms ease, background-color 160ms ease;
 }
@@ -379,6 +392,8 @@ html[data-theme="light"] .theme-toggle .icon-moon {
 
 /* Main Bento Shell */
 .bento-shell {
+  position: relative;
+  z-index: 1;
   max-width: 1320px;
   margin: 0 auto;
   padding: 16px clamp(16px, 3vw, 36px) 64px;
@@ -1573,26 +1588,31 @@ html.js-ready .reveal.is-visible {
    Light Theme (Porcelain + Obsidian Ink + Eon Teal Bento)
    ========================================================================= */
 html[data-theme="light"] {
-  --bg-deep: #eef4f8;
+  --bg-deep: #eaf2f7;
   --bg-elevated: #ffffff;
-  --tile-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.78) 0%, rgba(242, 249, 253, 0.72) 100%);
-  --tile-bg-soft: rgba(255, 255, 255, 0.74);
-  --tile-border: rgba(14, 38, 54, 0.13);
-  --tile-border-hover: rgba(14, 148, 160, 0.5);
+  --tile-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.74) 0%, rgba(242, 249, 253, 0.68) 100%);
+  --tile-bg-soft: rgba(255, 255, 255, 0.7);
+  --tile-border: rgba(14, 38, 54, 0.14);
+  --tile-border-hover: rgba(14, 148, 160, 0.52);
   --text-main: #0b1721;
-  --text-muted: #2d4456;
-  --text-dim: #4c6476;
+  --text-muted: #263d4f;
+  --text-dim: #466072;
 }
 
 html[data-theme="light"] .page-bg {
   background-color: #eaf2f7;
-  background-image:
-    radial-gradient(ellipse 72% 48% at 50% -6%, rgba(55, 199, 201, 0.16), transparent 65%),
-    linear-gradient(180deg, rgba(242, 248, 253, 0.58) 0%, rgba(235, 245, 251, 0.68) 55%, rgba(229, 241, 248, 0.76) 100%),
-    url("assets/wallpaper-hero.jpg");
-  background-size: cover;
-  background-position: center center;
-  background-repeat: no-repeat;
+  background-image: url("assets/wallpaper-hero.jpg");
+  background-position: 58% 76%;
+  filter: blur(28px) saturate(1.18) brightness(1.38) contrast(0.86);
+}
+
+html[data-theme="light"] .page-bg::after {
+  background: linear-gradient(
+    180deg,
+    rgba(244, 250, 254, 0.52) 0%,
+    rgba(236, 246, 252, 0.58) 55%,
+    rgba(230, 242, 250, 0.66) 100%
+  );
 }
 
 html[data-theme="light"] .header-inner {
