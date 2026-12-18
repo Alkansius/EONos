@@ -104,7 +104,6 @@ chroot_exec apk add --no-cache \
     mesa-gl \
     mesa-vulkan-intel \
     mesa-vulkan-ati \
-    mesa-vulkan-nouveau \
     mesa-vulkan-swrast \
     libva \
     libva-utils \
@@ -339,6 +338,20 @@ cat > "${ROOTFS}/etc/udev/rules.d/85-eon-backlight.rules" <<'EOF'
 ACTION=="add|change", SUBSYSTEM=="backlight", RUN+="/bin/chgrp video /sys/class/backlight/%k/brightness", RUN+="/bin/chmod 0664 /sys/class/backlight/%k/brightness"
 EOF
 chmod 0644 "${ROOTFS}/etc/udev/rules.d/85-eon-backlight.rules"
+
+mkdir -p "${ROOTFS}/etc/modprobe.d"
+cat > "${ROOTFS}/etc/modprobe.d/eon-drm.conf" <<'EOF'
+# Keep DRM connector hotplug polling enabled for universal Intel/AMD external displays.
+options drm_kms_helper poll=1
+EOF
+chmod 0644 "${ROOTFS}/etc/modprobe.d/eon-drm.conf"
+
+cat > "${ROOTFS}/etc/udev/rules.d/86-eon-drm-hotplug.rules" <<'EOF'
+# Ensure desktop session users can access DRM cards/render nodes and hotplug external displays.
+SUBSYSTEM=="drm", KERNEL=="card[0-9]*", GROUP="video", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="drm", KERNEL=="renderD[0-9]*", GROUP="render", MODE="0666", TAG+="uaccess"
+EOF
+chmod 0644 "${ROOTFS}/etc/udev/rules.d/86-eon-drm-hotplug.rules"
 
 cat > "${ROOTFS}/etc/modules" <<'EOF'
 af_packet

@@ -95,7 +95,7 @@ for mod in \
     loop squashfs overlay isofs vfat fat nls_cp437 nls_iso8859-1 \
     cdrom sr_mod sd_mod usb_storage uas xhci_hcd ehci_hcd uhci_hcd ohci_hcd \
     ahci libahci nvme mmc_block virtio_pci virtio_blk virtio_scsi \
-    simpledrm i915 xe amdgpu radeon nouveau virtio_gpu vmwgfx vboxvideo bochs qxl; do
+    simpledrm i915 xe amdgpu radeon virtio_gpu vmwgfx vboxvideo bochs qxl; do
     modprobe -q "$mod" 2>/dev/null || true
 done
 

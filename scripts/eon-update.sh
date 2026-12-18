@@ -661,7 +661,7 @@ EOF_LOCK_TRIGGER
 
     # Sync hardware support packages, udev backlight/hwdb rules, and OpenRC coldplug/NM ordering.
     missing_hw=""
-    for hw_pkg in accountsservice brightnessctl brightnessctl-udev cage chrony chrony-openrc gtk4-layer-shell eudev-hwids hwdata iw libinput libinput-udev libnotify mesa-vulkan-nouveau networkmanager-cli networkmanager-tui pciutils tzdata usbutils; do
+    for hw_pkg in accountsservice brightnessctl brightnessctl-udev cage chrony chrony-openrc gtk4-layer-shell eudev-hwids hwdata iw libinput libinput-udev libnotify linux-firmware-amdgpu linux-firmware-i915 linux-firmware-radeon linux-firmware-xe networkmanager-cli networkmanager-tui pciutils tzdata usbutils; do
         apk info -e "$hw_pkg" >/dev/null 2>&1 || missing_hw="${missing_hw} ${hw_pkg}"
     done
     if [ -n "$missing_hw" ]; then
@@ -702,6 +702,20 @@ EOF_POLKIT
 ACTION=="add|change", SUBSYSTEM=="backlight", RUN+="/bin/chgrp video /sys/class/backlight/%k/brightness", RUN+="/bin/chmod 0664 /sys/class/backlight/%k/brightness"
 EOF_BL
     chmod 0644 /etc/udev/rules.d/85-eon-backlight.rules
+
+    mkdir -p /etc/modprobe.d
+    cat > /etc/modprobe.d/eon-drm.conf <<'EOF_DRM_MOD'
+# Keep DRM connector hotplug polling enabled for universal Intel/AMD external displays.
+options drm_kms_helper poll=1
+EOF_DRM_MOD
+    chmod 0644 /etc/modprobe.d/eon-drm.conf
+
+    cat > /etc/udev/rules.d/86-eon-drm-hotplug.rules <<'EOF_DRM_UDEV'
+# Ensure desktop session users can access DRM cards/render nodes and hotplug external displays.
+SUBSYSTEM=="drm", KERNEL=="card[0-9]*", GROUP="video", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="drm", KERNEL=="renderD[0-9]*", GROUP="render", MODE="0666", TAG+="uaccess"
+EOF_DRM_UDEV
+    chmod 0644 /etc/udev/rules.d/86-eon-drm-hotplug.rules
 
     touch /etc/modules
     for mod in i2c-dev i2c-hid i2c-hid-acpi hid-multitouch elan_i2c synaptics_i2c psmouse; do
