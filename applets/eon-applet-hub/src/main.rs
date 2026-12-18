@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use cosmic::cctk::wayland_client::Connection;
 
 mod app;
+mod notifications;
 mod ring;
 mod telemetry;
 mod wayland;

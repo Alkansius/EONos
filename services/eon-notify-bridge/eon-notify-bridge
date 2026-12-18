@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""Eon OS passive D-Bus notification monitor bridge for eon-applet-hub.
+
+Uses org.freedesktop.DBus.Monitoring.BecomeMonitor on the user's session bus so
+it captures both native (org.freedesktop.Notifications) and Flatpak portal
+(org.freedesktop.portal.Notification) notifications without replacing
+cosmic-notifications or interfering with desktop toast popups.
+
+Protocol (UTF-8 lines written to stdout, flushed immediately):
+  N\t<id>\t<replaces_id>\t<app_name>\t<app_icon>\t<summary>\t<body>\t<HH:MM>
+  C\t<id>
+"""
+
+from __future__ import annotations
+
+import datetime
+import html
+import os
+import re
+import signal
+import sys
+import time
+from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+TAG_RE = re.compile(r"<[^>]+>")
+
+
+def detect_system_timezone(
+    localtime_path: Path = Path("/etc/localtime"),
+    timezone_file: Path = Path("/etc/timezone"),
+) -> str | None:
+    try:
+        if localtime_path.is_symlink():
+            target = os.readlink(localtime_path)
+            if "zoneinfo/" in target:
+                tz = target.split("zoneinfo/", 1)[1].strip().lstrip("/")
+                if tz and ".." not in tz.split("/"):
+                    return tz
+    except OSError:
+        pass
+    try:
+        if timezone_file.is_file():
+            tz = timezone_file.read_text(encoding="utf-8", errors="ignore").strip()
+            if tz and ".." not in tz.split("/"):
+                return tz
+    except OSError:
+        pass
+    return None
+
+
+def current_hhmm() -> str:
+    tz_name = detect_system_timezone()
+    if tz_name:
+        try:
+            return datetime.datetime.now(ZoneInfo(tz_name)).strftime("%H:%M")
+        except (ZoneInfoNotFoundError, ValueError, OSError):
+            pass
+    return datetime.datetime.now().strftime("%H:%M")
+
+
+def clean_text(raw: str) -> str:
+    """Strip simple notification HTML markup, unescape entities, and flatten tabs/newlines."""
+    if not raw:
+        return ""
+    stripped = TAG_RE.sub("", raw)
+    unescaped = html.unescape(stripped)
+    return " ".join(unescaped.replace("\t", " ").splitlines()).strip()
+
+
+def format_notify_line(
+    notif_id: int,
+    replaces_id: int,
+    app_name: str,
+    app_icon: str,
+    summary: str,
+    body: str,
+    hhmm: str | None = None,
+) -> str:
+    fields = [
+        "N",
+        str(int(notif_id)),
+        str(int(replaces_id)),
+        clean_text(app_name) or "System",
+        clean_text(app_icon),
+        clean_text(summary),
+        clean_text(body),
+        hhmm if hhmm is not None else current_hhmm(),
+    ]
+    return "\t".join(fields)
+
+
+def format_close_line(notif_id: int) -> str:
+    return f"C\t{int(notif_id)}"
+
+
+class RecentDeduper:
+    """Suppress duplicate emissions when a Flatpak portal notification is also forwarded to Notify."""
+
+    def __init__(self, window_secs: float = 2.0) -> None:
+        self.window_secs = window_secs
+        self._seen: dict[tuple[str, str], float] = {}
+
+    def is_duplicate(self, summary: str, body: str, now: float | None = None) -> bool:
+        ts = time.monotonic() if now is None else now
+        cutoff = ts - self.window_secs
+        self._seen = {k: v for k, v in self._seen.items() if v >= cutoff}
+        key = (clean_text(summary), clean_text(body))
+        if key in self._seen:
+            return True
+        self._seen[key] = ts
+        return False
+
+
+def _emit(line: str) -> None:
+    try:
+        sys.stdout.write(line + "\n")
+        sys.stdout.flush()
+    except BrokenPipeError:
+        raise SystemExit(0)
+
+
+def run_monitor() -> int:
+    import gi
+
+    gi.require_version("Gio", "2.0")
+    gi.require_version("GLib", "2.0")
+    from gi.repository import Gio, GLib
+
+    bus_addr = Gio.dbus_address_get_for_bus_sync(Gio.BusType.SESSION, None)
+    conn = Gio.DBusConnection.new_for_address_sync(
+        bus_addr,
+        Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT
+        | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
+        None,
+        None,
+    )
+
+    match_rules = [
+        "type='method_call',interface='org.freedesktop.Notifications',member='Notify'",
+        "type='method_call',interface='org.freedesktop.Notifications',member='CloseNotification'",
+        "type='signal',interface='org.freedesktop.Notifications',member='NotificationClosed'",
+        "type='method_call',interface='org.freedesktop.portal.Notification',member='AddNotification'",
+        "type='method_return'",
+    ]
+    conn.call_sync(
+        "org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus.Monitoring",
+        "BecomeMonitor",
+        GLib.Variant("(asu)", (match_rules, 0)),
+        None,
+        Gio.DBusCallFlags.NONE,
+        5000,
+        None,
+    )
+
+    # Track pending Notify calls by (sender, serial) to attach the real uint32 ID returned by cosmic-notifications.
+    pending: dict[tuple[str, int], tuple[float, int, str, str, str, str]] = {}
+    deduper = RecentDeduper(window_secs=2.0)
+    synthetic_id = 0x8000_0000
+    loop = GLib.MainLoop()
+
+    def flush_stale_pending() -> bool:
+        nonlocal synthetic_id
+        now = time.monotonic()
+        stale = [k for k, v in pending.items() if now - v[0] >= 0.45]
+        for k in stale:
+            _, replaces_id, app_name, app_icon, summary, body = pending.pop(k)
+            synthetic_id += 1
+            if not deduper.is_duplicate(summary, body, now):
+                _emit(format_notify_line(synthetic_id, replaces_id, app_name, app_icon, summary, body))
+        return GLib.SOURCE_CONTINUE
+
+    def on_message(_connection, message, incoming):
+        nonlocal synthetic_id
+        if not incoming:
+            return None
+        try:
+            mtype = message.get_message_type()
+            body_var = message.get_body()
+            if mtype == Gio.DBusMessageType.METHOD_CALL and body_var is not None:
+                iface = message.get_interface() or ""
+                member = message.get_member() or ""
+                if iface == "org.freedesktop.Notifications" and member == "Notify":
+                    app_name, replaces_id, app_icon, summary, body, _actions, _hints, _timeout = (
+                        body_var.unpack()
+                    )
+                    if not (clean_text(summary) or clean_text(body)):
+                        return None
+                    sender = message.get_sender() or ""
+                    serial = int(message.get_serial())
+                    pending[(sender, serial)] = (
+                        time.monotonic(),
+                        int(replaces_id),
+                        str(app_name),
+                        str(app_icon),
+                        str(summary),
+                        str(body),
+                    )
+                elif iface == "org.freedesktop.Notifications" and member == "CloseNotification":
+                    (nid,) = body_var.unpack()
+                    _emit(format_close_line(int(nid)))
+                elif iface == "org.freedesktop.portal.Notification" and member == "AddNotification":
+                    _portal_id, payload = body_var.unpack()
+                    if isinstance(payload, dict):
+                        title = str(payload.get("title", ""))
+                        body = str(payload.get("body", ""))
+                        icon = ""
+                        raw_icon = payload.get("icon")
+                        if isinstance(raw_icon, str):
+                            icon = raw_icon
+                        if clean_text(title) or clean_text(body):
+                            synthetic_id += 1
+                            if not deduper.is_duplicate(title, body):
+                                _emit(format_notify_line(synthetic_id, 0, "Flatpak", icon, title, body))
+            elif mtype == Gio.DBusMessageType.METHOD_RETURN and body_var is not None:
+                dest = message.get_destination() or ""
+                reply_serial = int(message.get_reply_serial())
+                entry = pending.pop((dest, reply_serial), None)
+                if entry is not None:
+                    unpacked = body_var.unpack()
+                    if unpacked and isinstance(unpacked[0], int):
+                        _, replaces_id, app_name, app_icon, summary, body = entry
+                        if not deduper.is_duplicate(summary, body):
+                            _emit(format_notify_line(int(unpacked[0]), replaces_id, app_name, app_icon, summary, body))
+            elif mtype == Gio.DBusMessageType.SIGNAL and body_var is not None:
+                iface = message.get_interface() or ""
+                member = message.get_member() or ""
+                if iface == "org.freedesktop.Notifications" and member == "NotificationClosed":
+                    unpacked = body_var.unpack()
+                    nid = int(unpacked[0])
+                    reason = int(unpacked[1]) if len(unpacked) >= 2 else 0
+                    # Keep expired toasts (reason == 1) in Control Center history;
+                    # only remove when explicitly dismissed (2) or closed by caller (3).
+                    if reason in (2, 3):
+                        _emit(format_close_line(nid))
+        except Exception:
+            pass
+        # Returning None on a BecomeMonitor connection prevents GDBus from replying
+        # to intercepted messages (which would cause dbus-daemon to disconnect us).
+        return None
+
+    conn.add_filter(on_message)
+    conn.connect("closed", lambda *_: GLib.idle_add(loop.quit))
+    GLib.timeout_add(300, flush_stale_pending)
+
+    def _stop(_signum, _frame) -> None:
+        GLib.idle_add(loop.quit)
+
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+
+    loop.run()
+    return 0
+
+
+def main() -> int:
+    try:
+        return run_monitor()
+    except KeyboardInterrupt:
+        return 0
+    except Exception as exc:
+        sys.stderr.write(f"eon-notify-bridge: {exc}\n")
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

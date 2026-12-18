@@ -16,6 +16,7 @@ use cosmic::prelude::*;
 use cosmic::theme;
 use cosmic::widget::{self, Canvas, Id, button, icon, scrollable, space, text, toggler};
 
+use crate::notifications::{self, NotificationItem};
 use crate::ring::TelemetryRing;
 use crate::telemetry::{self, NetKind, PowerCmd, TelemetrySnapshot};
 use crate::wayland;
@@ -69,6 +70,7 @@ pub struct EonHub {
     tab_anim: Option<MorphAnim>,
     indicator_timer_token: u64,
     snapshot_initialized: bool,
+    notifications: Vec<NotificationItem>,
 }
 
 impl Default for EonHub {
@@ -92,6 +94,7 @@ impl Default for EonHub {
             tab_anim: None,
             indicator_timer_token: 0,
             snapshot_initialized: false,
+            notifications: Vec::new(),
         }
     }
 }
@@ -118,6 +121,9 @@ pub enum Message {
     ToggleSound(bool),
     OpenSettings(&'static str),
     Power(PowerCmd),
+    Notification(notifications::Event),
+    DismissNotification(u32),
+    ClearNotifications,
 }
 
 impl cosmic::Application for EonHub {
@@ -158,6 +164,7 @@ impl cosmic::Application for EonHub {
     fn subscription(&self) -> Subscription<Self::Message> {
         let mut subscriptions = vec![
             cosmic::iced::time::every(Duration::from_secs(2)).map(|_| Message::Tick),
+            notifications::subscription().map(Message::Notification),
         ];
         if let Some(connection) = &self.wayland_connection {
             subscriptions.push(wayland::subscription(connection.clone()).map(Message::Wayland));
@@ -342,6 +349,23 @@ impl cosmic::Application for EonHub {
                 };
                 telemetry::run_power_cmd(cmd);
                 return close_task;
+            }
+            Message::Notification(evt) => match evt {
+                notifications::Event::Received { item, replaces_id } => {
+                    notifications::upsert_notification(&mut self.notifications, item, replaces_id);
+                }
+                notifications::Event::Closed(id) => {
+                    self.notifications.retain(|n| n.id != id);
+                }
+            },
+            Message::DismissNotification(id) => {
+                self.notifications.retain(|n| n.id != id);
+                notifications::close_notification_remote(id);
+            }
+            Message::ClearNotifications => {
+                for n in self.notifications.drain(..) {
+                    notifications::close_notification_remote(n.id);
+                }
             }
         }
         Task::none()
@@ -530,6 +554,11 @@ impl cosmic::Application for EonHub {
         } else {
             "Notifications"
         };
+        let notif_tab_label = if self.notifications.is_empty() {
+            notif_label.to_owned()
+        } else {
+            format!("{notif_label} ({})", self.notifications.len())
+        };
 
         let tabs = row![
             button::custom(text(cc_label).size(12).center().width(Length::Fill))
@@ -537,7 +566,7 @@ impl cosmic::Application for EonHub {
                 .width(Length::FillPortion(1))
                 .padding([6, 8])
                 .class(pill_button_class(self.active_tab == HubTab::ControlCenter)),
-            button::custom(text(notif_label).size(12).center().width(Length::Fill))
+            button::custom(text(notif_tab_label).size(12).center().width(Length::Fill))
                 .on_press(Message::SelectTab(HubTab::Notifications))
                 .width(Length::FillPortion(1))
                 .padding([6, 8])
@@ -670,28 +699,58 @@ impl cosmic::Application for EonHub {
                 } else {
                     "Here is empty..."
                 };
+                let clear_lbl = if self.is_uk {
+                    "Очистити все"
+                } else {
+                    "Clear all"
+                };
                 let open_notif_lbl = if self.is_uk {
                     "Налаштування сповіщень"
                 } else {
                     "Notification settings"
                 };
-                let inner = column![
-                    container(
-                        text(notif_label)
-                            .size(14)
-                            .class(theme::Text::Color(fade_color(Color::WHITE, p_body)))
-                    )
-                    .center_x(Length::Fill),
+
+                let mut header_row = row![
+                    text(notif_label)
+                        .size(14)
+                        .class(theme::Text::Color(fade_color(Color::WHITE, p_body))),
+                    space::horizontal().width(Length::Fill),
+                ]
+                .align_y(Alignment::Center);
+                if !self.notifications.is_empty() {
+                    header_row = header_row.push(
+                        button::custom(text(clear_lbl).size(11))
+                            .on_press(Message::ClearNotifications)
+                            .padding([4, 9])
+                            .class(pill_button_class(false)),
+                    );
+                }
+
+                let list_area: Element<'_, Message> = if self.notifications.is_empty() {
                     container(
                         text(empty_msg)
                             .size(13)
                             .class(theme::Text::Color(fade_color(
                                 Color::from_rgba(0.85, 0.89, 0.92, 0.65),
                                 p_body,
-                            )))
+                            ))),
                     )
                     .center_x(Length::Fill)
-                    .center_y(Length::Fixed(180.0)),
+                    .center_y(Length::Fixed(180.0))
+                    .into()
+                } else {
+                    let mut col = column![].spacing(8);
+                    for item in &self.notifications {
+                        col = col.push(notification_card(item, p_body));
+                    }
+                    scrollable::vertical(col)
+                        .height(Length::Fixed(240.0))
+                        .into()
+                };
+
+                let inner = column![
+                    header_row,
+                    list_area,
                     button::custom(text(open_notif_lbl).size(12).center().width(Length::Fill))
                         .on_press(Message::OpenSettings("desktop"))
                         .width(Length::Fill)
@@ -880,6 +939,72 @@ fn styled_card_alpha<'a>(
                 radius: 12.0.into(),
                 width: 1.0,
                 color: fade_color(Color::from_rgba(0.216, 0.780, 0.788, 0.30), alpha),
+            },
+            ..Default::default()
+        })
+        .into()
+}
+
+fn notification_card<'a>(item: &'a NotificationItem, alpha: f32) -> Element<'a, Message> {
+    let icon_name = if item.app_icon.is_empty() {
+        "dialog-information-symbolic"
+    } else {
+        item.app_icon.as_str()
+    };
+
+    let close_btn = button::custom(
+        icon::from_name("window-close-symbolic")
+            .size(12),
+    )
+    .on_press(Message::DismissNotification(item.id))
+    .padding(3)
+    .class(theme::Button::AppletIcon);
+
+    let top = row![
+        icon::from_name(icon_name).size(14),
+        text(item.app_name.as_str())
+            .size(11)
+            .class(theme::Text::Color(fade_color(CYAN, alpha))),
+        space::horizontal().width(Length::Fill),
+        text(item.time_str.as_str())
+            .size(10)
+            .class(theme::Text::Color(fade_color(
+                Color::from_rgba(0.76, 0.84, 0.88, 0.70),
+                alpha,
+            ))),
+        close_btn,
+    ]
+    .spacing(6)
+    .align_y(Alignment::Center);
+
+    let mut content = column![top].spacing(4);
+    if !item.summary.is_empty() {
+        content = content.push(
+            text(item.summary.as_str())
+                .size(12)
+                .class(theme::Text::Color(fade_color(Color::WHITE, alpha))),
+        );
+    }
+    if !item.body.is_empty() {
+        content = content.push(
+            text(item.body.as_str())
+                .size(11)
+                .class(theme::Text::Color(fade_color(
+                    Color::from_rgba(0.84, 0.90, 0.93, 0.82),
+                    alpha,
+                ))),
+        );
+    }
+
+    container(content)
+        .padding([8, 10])
+        .width(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(fade_color(Color::from_rgba(0.06, 0.085, 0.11, 0.82), alpha).into()),
+            border: Border {
+                radius: Radius::from(10.0),
+                width: 1.0,
+                color: fade_color(Color::from_rgba(0.216, 0.780, 0.788, 0.24), alpha),
             },
             ..Default::default()
         })

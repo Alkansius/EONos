@@ -661,7 +661,7 @@ EOF_LOCK_TRIGGER
 
     # Sync hardware support packages, udev backlight/hwdb rules, and OpenRC coldplug/NM ordering.
     missing_hw=""
-    for hw_pkg in accountsservice brightnessctl brightnessctl-udev cage chrony chrony-openrc gtk4-layer-shell eudev-hwids hwdata iw libinput libinput-udev networkmanager-cli networkmanager-tui pciutils tzdata usbutils; do
+    for hw_pkg in accountsservice brightnessctl brightnessctl-udev cage chrony chrony-openrc gtk4-layer-shell eudev-hwids hwdata iw libinput libinput-udev libnotify mesa-vulkan-nouveau networkmanager-cli networkmanager-tui pciutils tzdata usbutils; do
         apk info -e "$hw_pkg" >/dev/null 2>&1 || missing_hw="${missing_hw} ${hw_pkg}"
     done
     if [ -n "$missing_hw" ]; then
@@ -748,7 +748,7 @@ start() {
 
     if command -v udevadm >/dev/null 2>&1; then
         udevadm trigger --type=subsystems --action=add >/dev/null 2>&1 || true
-        udevadm trigger --type=devices --action=change --subsystem-match=input --subsystem-match=backlight >/dev/null 2>&1 || true
+        udevadm trigger --type=devices --action=change --subsystem-match=input --subsystem-match=backlight --subsystem-match=drm >/dev/null 2>&1 || true
         udevadm trigger --type=devices --action=add --subsystem-match=net >/dev/null 2>&1 || true
         udevadm settle --timeout=5 >/dev/null 2>&1 || true
     fi
@@ -837,6 +837,11 @@ EOF_ACCOUNTS
                 rc-service chronyd status >/dev/null 2>&1 || rc-service chronyd start >/dev/null 2>&1 || true
             fi
         fi
+    fi
+
+    if [ -f "${src}/services/eon-notify-bridge/eon-notify-bridge" ]; then
+        mkdir -p /usr/libexec
+        install -m 0755 "${src}/services/eon-notify-bridge/eon-notify-bridge" /usr/libexec/eon-notify-bridge
     fi
 
     if command -v udevadm >/dev/null 2>&1; then

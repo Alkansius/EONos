@@ -104,6 +104,7 @@ chroot_exec apk add --no-cache \
     mesa-gl \
     mesa-vulkan-intel \
     mesa-vulkan-ati \
+    mesa-vulkan-nouveau \
     mesa-vulkan-swrast \
     libva \
     libva-utils \
@@ -158,7 +159,8 @@ chroot_exec apk add --no-cache \
     wireplumber \
     flatpak \
     xdg-desktop-portal \
-    xdg-desktop-portal-gtk
+    xdg-desktop-portal-gtk \
+    libnotify
 
 # ---------------------------------------------------------------------------
 # 2. PAM / elogind & musl Compatibility Environment
@@ -649,7 +651,7 @@ start() {
 
     if command -v udevadm >/dev/null 2>&1; then
         udevadm trigger --type=subsystems --action=add >/dev/null 2>&1 || true
-        udevadm trigger --type=devices --action=change --subsystem-match=input --subsystem-match=backlight >/dev/null 2>&1 || true
+        udevadm trigger --type=devices --action=change --subsystem-match=input --subsystem-match=backlight --subsystem-match=drm >/dev/null 2>&1 || true
         udevadm trigger --type=devices --action=add --subsystem-match=net >/dev/null 2>&1 || true
         udevadm settle --timeout=5 >/dev/null 2>&1 || true
     fi
@@ -782,6 +784,12 @@ if [ -f "${TIMEDATED_SRC}/eon-timedated" ]; then
     install -m 0644 "${TIMEDATED_SRC}/org.freedesktop.timedate1.service" "${ROOTFS}/usr/share/dbus-1/system-services/org.freedesktop.timedate1.service"
     install -m 0644 "${TIMEDATED_SRC}/org.freedesktop.timedate1.policy" "${ROOTFS}/usr/share/polkit-1/actions/org.freedesktop.timedate1.policy"
     install -m 0755 "${TIMEDATED_SRC}/eon-timedated.initd" "${ROOTFS}/etc/init.d/eon-timedated"
+fi
+
+# Install passive session D-Bus notification monitor bridge for eon-applet-hub.
+if [ -f "${PROJECT_DIR}/services/eon-notify-bridge/eon-notify-bridge" ]; then
+    mkdir -p "${ROOTFS}/usr/libexec"
+    install -m 0755 "${PROJECT_DIR}/services/eon-notify-bridge/eon-notify-bridge" "${ROOTFS}/usr/libexec/eon-notify-bridge"
 fi
 
 # Set a sensible default timezone for Live ISO (overridden by eon-installer or COSMIC Settings).

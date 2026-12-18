@@ -423,6 +423,10 @@ export XCURSOR_SIZE="${XCURSOR_SIZE:-20}"
 export MUSL_LOCPATH=/usr/share/i18n/locales/musl
 export RUST_MIN_STACK="${RUST_MIN_STACK:-8388608}"
 
+if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+    dbus-update-activation-environment --all >/dev/null 2>&1 || true
+fi
+
 if command -v xdg-user-dirs-update >/dev/null 2>&1; then
     xdg-user-dirs-update >/dev/null 2>&1 || true
 fi
