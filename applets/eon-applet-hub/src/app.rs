@@ -30,6 +30,13 @@ const MORPH_CLOSE_MS: f32 = 480.0;
 const POPUP_OPEN_MS: f32 = 210.0;
 const POPUP_CLOSE_MS: f32 = 140.0;
 const TAB_SWITCH_MS: f32 = 160.0;
+const TOP_SLOT_SIZE: f32 = 52.0;
+const HUB_OUTER_PAD: Padding = Padding {
+    top: 8.0,
+    right: 0.0,
+    bottom: 4.0,
+    left: 0.0,
+};
 
 #[derive(Debug, Clone, Copy)]
 struct MorphAnim {
@@ -410,16 +417,37 @@ impl cosmic::Application for EonHub {
                 bar_alpha,
                 Message::Power(PowerCmd::Lock),
             );
+            let pwr_slot: Element<'_, Message> = container(pwr_btn)
+                .width(Length::Fixed(TOP_SLOT_SIZE))
+                .height(Length::Fixed(TOP_SLOT_SIZE))
+                .center_x(Length::Fixed(TOP_SLOT_SIZE))
+                .center_y(Length::Fixed(TOP_SLOT_SIZE))
+                .into();
+            let rbt_slot: Element<'_, Message> = container(rbt_btn)
+                .width(Length::Fixed(TOP_SLOT_SIZE))
+                .center_x(Length::Fixed(TOP_SLOT_SIZE))
+                .padding(Padding {
+                    top: 2.0,
+                    right: 0.0,
+                    bottom: 0.0,
+                    left: 0.0,
+                })
+                .into();
+            let lck_slot: Element<'_, Message> = container(lck_btn)
+                .width(Length::Fixed(TOP_SLOT_SIZE))
+                .center_x(Length::Fixed(TOP_SLOT_SIZE))
+                .padding(Padding {
+                    top: 6.0,
+                    right: 0.0,
+                    bottom: 0.0,
+                    left: 0.0,
+                })
+                .into();
             let close_trigger = mouse_area(
-                applet_column::Column::with_children([pwr_btn, rbt_btn, lck_btn])
-                    .spacing(6)
+                applet_column::Column::with_children([pwr_slot, rbt_slot, lck_slot])
+                    .spacing(0)
                     .align_x(Alignment::Center)
-                    .padding(Padding {
-                        top: 8.0,
-                        right: 2.0,
-                        bottom: 4.0,
-                        left: 2.0,
-                    }),
+                    .padding(HUB_OUTER_PAD),
             )
             .on_right_press(Message::ClosePopup);
             close_trigger.into()
@@ -467,14 +495,12 @@ impl cosmic::Application for EonHub {
             if in_overflow {
                 ring_btn.into()
             } else {
-                container(ring_btn)
-                    .padding(Padding {
-                        top: 8.0,
-                        right: 0.0,
-                        bottom: 4.0,
-                        left: 0.0,
-                    })
-                    .into()
+                let ring_slot = container(ring_btn)
+                    .width(Length::Fixed(TOP_SLOT_SIZE))
+                    .height(Length::Fixed(TOP_SLOT_SIZE))
+                    .center_x(Length::Fixed(TOP_SLOT_SIZE))
+                    .center_y(Length::Fixed(TOP_SLOT_SIZE));
+                container(ring_slot).padding(HUB_OUTER_PAD).into()
             }
         };
 
@@ -838,10 +864,10 @@ fn circle_action_button<'a>(
 ) -> Element<'a, Message> {
     let icon_w = icon::from_name(icon_name).symbolic(true).size(20);
     let badge = container(icon_w)
-        .width(Length::Fixed(42.0))
-        .height(Length::Fixed(42.0))
-        .center_x(Length::Fixed(42.0))
-        .center_y(Length::Fixed(42.0))
+        .width(Length::Fixed(44.0))
+        .height(Length::Fixed(44.0))
+        .center_x(Length::Fixed(44.0))
+        .center_y(Length::Fixed(44.0))
         .style(move |_| container::Style {
             background: Some(fade_color(PANEL_BTN_BG, alpha).into()),
             icon_color: Some(fade_color(
@@ -849,7 +875,7 @@ fn circle_action_button<'a>(
                 alpha,
             )),
             border: Border {
-                radius: 21.0.into(),
+                radius: 22.0.into(),
                 width: if highlight_ring { 2.0 } else { 1.0 },
                 color: fade_color(
                     if highlight_ring {
