@@ -593,16 +593,16 @@ fn calc_result_card<'a>(
 
 fn app_grid_tile<'a>(app: &'a AppEntry, idx: usize, alpha: f32) -> Element<'a, Message> {
     let icon_widget: Element<'a, Message> = if let Some(path) = &app.icon_path {
-        icon::icon(icon::from_path(path.clone())).size(44).into()
+        icon::icon(icon::from_path(path.clone())).size(48).into()
     } else {
-        icon::from_name(app.icon.as_str()).size(44).into()
+        icon::from_name(app.icon.as_str()).size(48).into()
     };
 
     let icon_badge = container(icon_widget)
-        .width(Length::Fixed(52.0))
-        .height(Length::Fixed(52.0))
-        .center_x(Length::Fixed(52.0))
-        .center_y(Length::Fixed(52.0));
+        .width(Length::Fixed(56.0))
+        .height(Length::Fixed(56.0))
+        .center_x(Length::Fixed(56.0))
+        .center_y(Length::Fixed(56.0));
 
     let tile_content = column![
         icon_badge,
