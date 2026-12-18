@@ -85,9 +85,20 @@ chroot_exec apk add --no-cache \
     fontconfig \
     font-inter \
     font-dejavu \
+    font-noto \
     font-noto-common \
+    font-noto-emoji \
     font-noto-georgian \
     font-noto-armenian \
+    font-liberation \
+    font-liberation-sans-narrow \
+    font-carlito \
+    font-freefont \
+    font-roboto \
+    font-opensans \
+    font-fira-mono-ttf \
+    font-jetbrains-mono \
+    font-nerd-fonts-symbols \
     lang \
     musl-locales \
     musl-locales-lang \

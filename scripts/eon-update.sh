@@ -670,6 +670,18 @@ EOF_LOCK_TRIGGER
         apk add --no-cache $missing_hw >/dev/null 2>&1 || true
     fi
 
+    # Ensure standard desktop/editor/office/emoji font pack is installed and cached.
+    missing_fonts=""
+    for font_pkg in fontconfig font-inter font-dejavu font-noto font-noto-emoji font-noto-georgian font-noto-armenian font-liberation font-liberation-sans-narrow font-carlito font-freefont font-roboto font-opensans font-fira-mono-ttf font-jetbrains-mono font-nerd-fonts-symbols; do
+        apk info -e "$font_pkg" >/dev/null 2>&1 || missing_fonts="${missing_fonts} ${font_pkg}"
+    done
+    if [ -n "$missing_fonts" ]; then
+        log "Installing missing system fonts:${missing_fonts}"
+        # shellcheck disable=SC2086
+        apk add --no-cache $missing_fonts >/dev/null 2>&1 || true
+        command -v fc-cache >/dev/null 2>&1 && fc-cache -f >/dev/null 2>&1 || true
+    fi
+
     mkdir -p /etc/udev/rules.d /etc/NetworkManager/conf.d /etc/conf.d /etc/init.d /etc/polkit-1/rules.d
     cat > /etc/polkit-1/rules.d/51-network-power.rules <<'EOF_POLKIT'
 /* Allow Eon OS desktop users and greeter session to manage network, Bluetooth, storage, and power actions seamlessly. */
