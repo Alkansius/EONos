@@ -120,6 +120,7 @@ pub enum Message {
     ToggleBluetooth(bool),
     ToggleSound(bool),
     OpenSettings(&'static str),
+    OpenDisplayMode,
     Power(PowerCmd),
     Notification(notifications::Event),
     DismissNotification(u32),
@@ -331,6 +332,15 @@ impl cosmic::Application for EonHub {
             }
             Message::OpenSettings(page) => {
                 telemetry::open_settings_page(page);
+                if let Some(id) = self.popup.take() {
+                    self.popup_anim = None;
+                    self.popup_anim_val = 0.0;
+                    self.closing_popup = false;
+                    return destroy_popup(id);
+                }
+            }
+            Message::OpenDisplayMode => {
+                telemetry::open_display_mode();
                 if let Some(id) = self.popup.take() {
                     self.popup_anim = None;
                     self.popup_anim_val = 0.0;
@@ -646,8 +656,21 @@ impl cosmic::Application for EonHub {
                     ),
                     settings_nav_row(
                         "video-display-symbolic",
-                        if self.is_uk { "Дисплей" } else { "Display" },
+                        if self.is_uk {
+                            "Дисплеї та монітори"
+                        } else {
+                            "Displays"
+                        },
                         "displays",
+                    ),
+                    settings_action_row(
+                        "display-projector-symbolic",
+                        if self.is_uk {
+                            "Режим моніторів"
+                        } else {
+                            "Display mode"
+                        },
+                        Message::OpenDisplayMode,
                     ),
                     settings_nav_row(
                         "view-app-grid-symbolic",
@@ -871,10 +894,10 @@ fn round_icon_badge<'a>(icon_name: &'static str, msg: Message) -> Element<'a, Me
         .into()
 }
 
-fn settings_nav_row<'a>(
+fn settings_action_row<'a>(
     icon_name: &'static str,
     label: &'static str,
-    page: &'static str,
+    msg: Message,
 ) -> Element<'a, Message> {
     let inner = row![
         icon::from_name(icon_name).symbolic(true).size(16),
@@ -886,10 +909,18 @@ fn settings_nav_row<'a>(
     .padding([6, 8]);
 
     button::custom(inner)
-        .on_press(Message::OpenSettings(page))
+        .on_press(msg)
         .width(Length::Fill)
         .class(theme::Button::MenuItem)
         .into()
+}
+
+fn settings_nav_row<'a>(
+    icon_name: &'static str,
+    label: &'static str,
+    page: &'static str,
+) -> Element<'a, Message> {
+    settings_action_row(icon_name, label, Message::OpenSettings(page))
 }
 
 fn settings_toggle_row<'a>(

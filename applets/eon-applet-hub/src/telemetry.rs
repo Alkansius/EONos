@@ -271,6 +271,10 @@ pub fn open_settings_page(page_arg: &str) {
     }
 }
 
+pub fn open_display_mode() {
+    spawn_detached("cosmic-osd", &["display"]);
+}
+
 fn read_xkb_layouts() -> Vec<String> {
     let mut candidates = Vec::new();
     if let Ok(home) = std::env::var("HOME") {
