@@ -61,3 +61,30 @@ qemu-system-x86_64 -enable-kvm -m 4096 -smp 4 -bios /usr/share/ovmf/OVMF.fd \
 ```
 
 Default Live credentials: user `eon` (password `eon`, `doas` enabled) and recovery `root` (password `eon`).
+
+## Verifying ISO Integrity and Signature
+
+Each **Eon OS** release includes `SHA256SUMS`, `SHA256SUMS.asc` (GPG signature), and the public key `eon-os-release.asc`.
+
+- **Key ID:** `44112BC76C978871`
+- **Fingerprint:** `414C1CED1AFD8F22A46A5F4844112BC76C978871`
+- **UID:** `EON OS Release <alkansius@gmail.com>`
+
+1. Download the `*.iso`, `SHA256SUMS`, `SHA256SUMS.asc`, and `eon-os-release.asc` files from the release page into the same folder.
+2. Import the public key and verify the fingerprint:
+   ```bash
+   gpg --import eon-os-release.asc
+   gpg --fingerprint 44112BC76C978871
+   ```
+   Confirm the printed fingerprint matches `414C 1CED 1AFD 8F22 A46A  5F48 4411 2BC7 6C97 8871`.
+3. Verify the detached signature on `SHA256SUMS`:
+   ```bash
+   gpg --verify SHA256SUMS.asc SHA256SUMS
+   ```
+   Confirm GPG reports a `Good signature` from `EON OS Release <alkansius@gmail.com>`.
+4. Verify the ISO checksum:
+   ```bash
+   sha256sum -c SHA256SUMS --ignore-missing
+   ```
+   Confirm the downloaded `.iso` file reports `OK`.
+
