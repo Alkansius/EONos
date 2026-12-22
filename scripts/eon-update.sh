@@ -1055,6 +1055,7 @@ sync_eon_shell_files_from_repo() {
     done
     [ -f "${src}/scripts/eon-screenshot" ] && install -m 0755 "${src}/scripts/eon-screenshot" /usr/bin/eon-screenshot
     [ -f "${src}/scripts/eon-idle-apply" ] && install -m 0755 "${src}/scripts/eon-idle-apply" /usr/bin/eon-idle-apply
+    [ -f "${src}/scripts/eon-auto-scale" ] && install -m 0755 "${src}/scripts/eon-auto-scale" /usr/bin/eon-auto-scale
     [ -f "${src}/scripts/eon-lock-screen" ] && install -m 0755 "${src}/scripts/eon-lock-screen" /usr/bin/eon-lock-screen
     [ -f "${src}/scripts/eon-start-de" ] && install -m 0755 "${src}/scripts/eon-start-de" /usr/libexec/eon-start-de
     [ -f "${src}/scripts/eon-greeter-start" ] && install -m 0755 "${src}/scripts/eon-greeter-start" /usr/libexec/eon-greeter-start
@@ -1297,27 +1298,39 @@ run_eon_shell_update() {
         log "GitHub unreachable (offline); skipping EON Shell sync."
     fi
 
-    # 4. Sync EON Connect prebuilt OTA bundle (if updated)
+    # 4. Sync EON Connect prebuilt OTA bundle (verify bundle-commit.txt matches latest commit)
     if [ "$SKIP_APPLETS" -eq 0 ] && [ -z "$APPLETS_FROM_DIR" ]; then
         if r_co="$(fetch_repo_sha "$CONNECT_REPO_SLUG")"; then
             if [ "$FORCE" -eq 1 ] || [ "$r_co" != "$EON_CONNECT_SHA" ]; then
+                log "Checking prebuilt EON Connect OTA bundle (ota-latest)..."
                 if download_verified_ota_bundle "$CONNECT_REPO_SLUG" "eon-connect-x86_64-musl.tar.gz" "${WORK_DIR}/ota-connect"; then
-                    if install_eon_shell_bins_from_dir "${WORK_DIR}/ota-connect/unpack"; then
-                        EON_CONNECT_SHA="$r_co"
-                        UPDATED_ITEMS="${UPDATED_ITEMS} eon-connect"
-                        save_state
+                    co_commit="$(tr -d '[:space:]' < "${WORK_DIR}/ota-connect/unpack/bundle-commit.txt" 2>/dev/null || true)"
+                    if [ "$FORCE" -eq 1 ] || [ -z "$co_commit" ] || [ "$co_commit" = "$r_co" ]; then
+                        if install_eon_shell_bins_from_dir "${WORK_DIR}/ota-connect/unpack"; then
+                            EON_CONNECT_SHA="$r_co"
+                            UPDATED_ITEMS="${UPDATED_ITEMS} eon-connect"
+                            save_state
+                        fi
+                    else
+                        log "EON Connect OTA bundle still building on GitHub Actions; will retry automatically."
                     fi
                 fi
             fi
         fi
-        # 5. Sync EON Music prebuilt OTA bundle (if updated)
+        # 5. Sync EON Music prebuilt OTA bundle (verify bundle-commit.txt matches latest commit)
         if r_mu="$(fetch_repo_sha "$MUSIC_REPO_SLUG")"; then
             if [ "$FORCE" -eq 1 ] || [ "$r_mu" != "$EON_MUSIC_SHA" ]; then
+                log "Checking prebuilt EON Music OTA bundle (ota-latest)..."
                 if download_verified_ota_bundle "$MUSIC_REPO_SLUG" "eon-music-x86_64-musl.tar.gz" "${WORK_DIR}/ota-music"; then
-                    if install_eon_shell_bins_from_dir "${WORK_DIR}/ota-music/unpack"; then
-                        EON_MUSIC_SHA="$r_mu"
-                        UPDATED_ITEMS="${UPDATED_ITEMS} eon-music"
-                        save_state
+                    mu_commit="$(tr -d '[:space:]' < "${WORK_DIR}/ota-music/unpack/bundle-commit.txt" 2>/dev/null || true)"
+                    if [ "$FORCE" -eq 1 ] || [ -z "$mu_commit" ] || [ "$mu_commit" = "$r_mu" ]; then
+                        if install_eon_shell_bins_from_dir "${WORK_DIR}/ota-music/unpack"; then
+                            EON_MUSIC_SHA="$r_mu"
+                            UPDATED_ITEMS="${UPDATED_ITEMS} eon-music"
+                            save_state
+                        fi
+                    else
+                        log "EON Music OTA bundle still building on GitHub Actions; will retry automatically."
                     fi
                 fi
             fi

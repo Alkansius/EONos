@@ -181,6 +181,8 @@ install -m 0755 "${EON_DE_DIR}/scripts/eon-screenshot" \
     "${ROOTFS}/usr/bin/eon-screenshot"
 install -m 0755 "${EON_DE_DIR}/scripts/eon-idle-apply" \
     "${ROOTFS}/usr/bin/eon-idle-apply"
+install -m 0755 "${EON_DE_DIR}/scripts/eon-auto-scale" \
+    "${ROOTFS}/usr/bin/eon-auto-scale"
 install -m 0755 "${SCRIPT_DIR}/eon-update.sh" \
     "${ROOTFS}/usr/bin/eon-update"
 for svg_icon in "${EON_DE_DIR}/share/icons/hicolor/scalable/apps/"*.svg; do
