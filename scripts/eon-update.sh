@@ -1179,10 +1179,13 @@ reload_eon_shell_sessions() {
         for svc in eon-surface eon-dock eon-control eon-drawer eon-connect; do
             if pgrep -u "$uname" -x "$svc" >/dev/null 2>&1; then
                 pkill -u "$uname" -x "$svc" >/dev/null 2>&1 || true
-                sleep 0.15
-                su -s /bin/sh "$uname" -c \
-                    "XDG_RUNTIME_DIR='${rdir}' WAYLAND_DISPLAY='${wsock}' DBUS_SESSION_BUS_ADDRESS='${dbus_addr}' nohup /usr/bin/${svc} >/dev/null 2>&1 &" \
-                    >/dev/null 2>&1 || true
+                # Let autostart's Wayland supervisor respawn it cleanly; only spawn manually if absent.
+                sleep 0.8
+                if ! pgrep -u "$uname" -x "$svc" >/dev/null 2>&1; then
+                    su -s /bin/sh "$uname" -c \
+                        "XDG_RUNTIME_DIR='${rdir}' WAYLAND_DISPLAY='${wsock}' DBUS_SESSION_BUS_ADDRESS='${dbus_addr}' nohup /usr/bin/${svc} >/dev/null 2>&1 &" \
+                        >/dev/null 2>&1 || true
+                fi
             fi
         done
     done
