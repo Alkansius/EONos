@@ -1178,14 +1178,9 @@ reload_eon_shell_sessions() {
 
         for svc in eon-surface eon-dock eon-control eon-drawer eon-connect; do
             if pgrep -u "$uname" -x "$svc" >/dev/null 2>&1; then
+                # Terminate old instance(s) cleanly; autostart's Wayland supervisor (running inside
+                # the real dbus-run-session) automatically respawns a single updated instance.
                 pkill -u "$uname" -x "$svc" >/dev/null 2>&1 || true
-                # Let autostart's Wayland supervisor respawn it cleanly; only spawn manually if absent.
-                sleep 0.8
-                if ! pgrep -u "$uname" -x "$svc" >/dev/null 2>&1; then
-                    su -s /bin/sh "$uname" -c \
-                        "XDG_RUNTIME_DIR='${rdir}' WAYLAND_DISPLAY='${wsock}' DBUS_SESSION_BUS_ADDRESS='${dbus_addr}' nohup /usr/bin/${svc} >/dev/null 2>&1 &" \
-                        >/dev/null 2>&1 || true
-                fi
             fi
         done
     done
