@@ -9,6 +9,10 @@ set -eu
 
 REPO_SLUG="Alkansius/EONos"
 REPO_URL="https://github.com/${REPO_SLUG}.git"
+SHELL_REPO_SLUG="Alkansius/Eon-Shell"
+SHELL_REPO_URL="https://github.com/${SHELL_REPO_SLUG}.git"
+CONNECT_REPO_SLUG="Alkansius/EON-Connect"
+MUSIC_REPO_SLUG="Alkansius/EON-Music"
 BRANCH="main"
 STATE_DIR="/var/lib/eon-update"
 STATE_FILE="${STATE_DIR}/state"
@@ -133,6 +137,16 @@ if [ "$FORCE" -ne 1 ] && [ ! -f /etc/alpine-release ]; then
     die "This updater targets installed Eon OS / Alpine Linux systems (/etc/alpine-release not found)."
 fi
 
+is_eon_shell_edition() {
+    if [ -x /usr/bin/eon-frame ]; then
+        return 0
+    fi
+    if [ -f /etc/os-release ] && grep -qs '^VARIANT_ID=eon-shell' /etc/os-release 2>/dev/null; then
+        return 0
+    fi
+    return 1
+}
+
 is_installed_system() {
     if [ -f /etc/eon-installed ]; then
         return 0
@@ -183,6 +197,13 @@ fi
 
 load_state() {
     EON_REPO_SHA=""
+    EON_SHELL_SHA=""
+    EON_SHELL_HASH=""
+    EON_WANTED_SHELL_HASH=""
+    EON_CONNECT_SHA=""
+    EON_CONNECT_HASH=""
+    EON_MUSIC_SHA=""
+    EON_MUSIC_HASH=""
     EON_APPLETS_HASH=""
     EON_WANTED_APPLETS_HASH=""
     EON_COMP_HASH=""
@@ -198,6 +219,13 @@ save_state() {
     mkdir -p "$STATE_DIR"
     cat > "${STATE_FILE}.tmp" <<EOF
 EON_REPO_SHA='${EON_REPO_SHA}'
+EON_SHELL_SHA='${EON_SHELL_SHA}'
+EON_SHELL_HASH='${EON_SHELL_HASH}'
+EON_WANTED_SHELL_HASH='${EON_WANTED_SHELL_HASH}'
+EON_CONNECT_SHA='${EON_CONNECT_SHA}'
+EON_CONNECT_HASH='${EON_CONNECT_HASH}'
+EON_MUSIC_SHA='${EON_MUSIC_SHA}'
+EON_MUSIC_HASH='${EON_MUSIC_HASH}'
 EON_APPLETS_HASH='${EON_APPLETS_HASH}'
 EON_WANTED_APPLETS_HASH='${EON_WANTED_APPLETS_HASH}'
 EON_COMP_HASH='${EON_COMP_HASH}'
@@ -209,22 +237,28 @@ EOF
     mv "${STATE_FILE}.tmp" "$STATE_FILE"
 }
 
-fetch_remote_sha() {
+fetch_repo_sha() {
+    slug="$1"
+    url="https://github.com/${slug}.git"
     sha=""
     if command -v curl >/dev/null 2>&1; then
         sha="$(curl -fsSL --connect-timeout 6 --max-time 15 \
             -H 'Accept: application/vnd.github.sha' \
             -H 'User-Agent: eon-update' \
-            "https://api.github.com/repos/${REPO_SLUG}/commits/${BRANCH}" 2>/dev/null | tr -dc '0-9a-fA-F' | cut -c1-40 || true)"
+            "https://api.github.com/repos/${slug}/commits/${BRANCH}" 2>/dev/null | tr -dc '0-9a-fA-F' | cut -c1-40 || true)"
     fi
     if [ "${#sha}" -ne 40 ] && command -v git >/dev/null 2>&1; then
-        sha="$(git ls-remote "$REPO_URL" "refs/heads/${BRANCH}" 2>/dev/null | awk 'NR==1{print $1}' | cut -c1-40 || true)"
+        sha="$(git ls-remote "$url" "refs/heads/${BRANCH}" 2>/dev/null | awk 'NR==1{print $1}' | cut -c1-40 || true)"
     fi
     if [ "${#sha}" -eq 40 ]; then
         printf '%s\n' "$sha"
         return 0
     fi
     return 1
+}
+
+fetch_remote_sha() {
+    fetch_repo_sha "$REPO_SLUG"
 }
 
 check_not_glibc_binary() {
@@ -917,7 +951,445 @@ EOF_NM
     gtk-update-icon-cache -f -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
 }
 
+# ---------------------------------------------------------------------------
+# EON OS Edge (EON Shell / EON Frame) OTA Helpers
+# ---------------------------------------------------------------------------
+atomic_install_bin() {
+    src_bin="$1"
+    dst_bin="$2"
+    [ -f "$src_bin" ] || return 1
+    if ! check_not_glibc_binary "$src_bin"; then
+        log "Rejected non-musl binary: $(basename "$src_bin")"
+        return 1
+    fi
+    mkdir -p "$(dirname "$dst_bin")"
+    cp -f "$src_bin" "${dst_bin}.new"
+    chmod 0755 "${dst_bin}.new"
+    mv -f "${dst_bin}.new" "$dst_bin"
+}
+
+compute_shell_src_hash() {
+    root_dir="$1"
+    if [ -d "${root_dir}/crates" ]; then
+        (
+            cd "$root_dir"
+            {
+                find crates -path '*/target' -prune -o -type f -print
+                [ -f Cargo.toml ] && printf '%s\n' Cargo.toml
+                [ -f Cargo.lock ] && printf '%s\n' Cargo.lock
+                [ -f patches/eon-frame-labwc.patch ] && printf '%s\n' patches/eon-frame-labwc.patch
+            } | LC_ALL=C sort | xargs sha256sum | sha256sum | awk '{print $1}'
+        )
+    fi
+}
+
+sync_eon_shell_base_from_os_repo() {
+    src="$1"
+    if [ -f "${src}/scripts/eon-update.sh" ]; then
+        cp -f "${src}/scripts/eon-update.sh" /usr/bin/eon-update.new
+        chmod 0755 /usr/bin/eon-update.new
+        mv -f /usr/bin/eon-update.new /usr/bin/eon-update
+    fi
+    if [ -d "${src}/wallpapers" ]; then
+        mkdir -p /usr/share/backgrounds/eon
+        cp -af "${src}/wallpapers/." /usr/share/backgrounds/eon/
+    fi
+    if [ -f "${src}/services/eon-timedated/eon-timedated" ]; then
+        mkdir -p /usr/libexec /usr/share/dbus-1/system.d /usr/share/dbus-1/system-services /usr/share/polkit-1/actions /etc/init.d
+        install -m 0755 "${src}/services/eon-timedated/eon-timedated" /usr/libexec/eon-timedated
+        install -m 0644 "${src}/services/eon-timedated/org.freedesktop.timedate1.conf" /usr/share/dbus-1/system.d/org.freedesktop.timedate1.conf
+        install -m 0644 "${src}/services/eon-timedated/org.freedesktop.timedate1.service" /usr/share/dbus-1/system-services/org.freedesktop.timedate1.service
+        install -m 0644 "${src}/services/eon-timedated/org.freedesktop.timedate1.policy" /usr/share/polkit-1/actions/org.freedesktop.timedate1.policy
+        install -m 0755 "${src}/services/eon-timedated/eon-timedated.initd" /etc/init.d/eon-timedated
+    fi
+    if is_installed_system; then
+        mkdir -p /etc/periodic/hourly /etc/NetworkManager/dispatcher.d
+        cat > /etc/periodic/hourly/eon-ota-sync <<'EOF_CRON'
+#!/bin/sh
+[ -x /usr/bin/eon-update ] || exit 0
+exec /usr/bin/eon-update --auto
+EOF_CRON
+        chmod 0755 /etc/periodic/hourly/eon-ota-sync
+
+        cat > /etc/NetworkManager/dispatcher.d/90-eon-ota <<'EOF_NM'
+#!/bin/sh
+case "${2:-}" in
+    up|connectivity-change)
+        [ -x /usr/bin/eon-update ] || exit 0
+        (
+            sleep 5
+            exec /usr/bin/eon-update --auto
+        ) >/dev/null 2>&1 &
+        ;;
+esac
+EOF_NM
+        chmod 0755 /etc/NetworkManager/dispatcher.d/90-eon-ota
+
+        if [ -x /etc/init.d/crond ] && command -v rc-update >/dev/null 2>&1; then
+            rc-update add crond default >/dev/null 2>&1 || true
+            rc-service crond status >/dev/null 2>&1 || rc-service crond start >/dev/null 2>&1 || true
+        fi
+    fi
+}
+
+sync_eon_shell_files_from_repo() {
+    src="$1"
+    mkdir -p \
+        /usr/bin \
+        /usr/libexec \
+        /usr/share/applications \
+        /usr/share/icons/hicolor/scalable/apps \
+        /usr/share/themes/EON-Dark/labwc \
+        /usr/share/eon-greeter \
+        /usr/share/xdg-desktop-portal \
+        /etc/wireplumber/wireplumber.conf.d
+
+    [ -d "${src}/share/themes/EON-Dark/labwc" ] && cp -af "${src}/share/themes/EON-Dark/labwc/." /usr/share/themes/EON-Dark/labwc/
+    for d in "${src}/share/applications/"*.desktop; do
+        [ -f "$d" ] || continue
+        install -m 0644 "$d" "/usr/share/applications/$(basename "$d")"
+    done
+    for ic in "${src}/share/icons/hicolor/scalable/apps/"*.svg; do
+        [ -f "$ic" ] || continue
+        install -m 0644 "$ic" "/usr/share/icons/hicolor/scalable/apps/$(basename "$ic")"
+    done
+    [ -f "${src}/scripts/eon-screenshot" ] && install -m 0755 "${src}/scripts/eon-screenshot" /usr/bin/eon-screenshot
+    [ -f "${src}/scripts/eon-idle-apply" ] && install -m 0755 "${src}/scripts/eon-idle-apply" /usr/bin/eon-idle-apply
+    [ -f "${src}/scripts/eon-lock-screen" ] && install -m 0755 "${src}/scripts/eon-lock-screen" /usr/bin/eon-lock-screen
+    [ -f "${src}/scripts/eon-start-de" ] && install -m 0755 "${src}/scripts/eon-start-de" /usr/libexec/eon-start-de
+    [ -f "${src}/scripts/eon-greeter-start" ] && install -m 0755 "${src}/scripts/eon-greeter-start" /usr/libexec/eon-greeter-start
+    [ -f "${src}/greeter/eon-greeter" ] && install -m 0755 "${src}/greeter/eon-greeter" /usr/libexec/eon-greeter
+    [ -f "${src}/greeter/style.css" ] && install -m 0644 "${src}/greeter/style.css" /usr/share/eon-greeter/style.css
+
+    if [ -d /usr/lib/firefox ] && [ -d "${src}/config/firefox" ]; then
+        mkdir -p /usr/lib/firefox/distribution /usr/lib/firefox/browser/defaults/preferences
+        [ -f "${src}/config/firefox/policies.json" ] && install -m 0644 "${src}/config/firefox/policies.json" /usr/lib/firefox/distribution/policies.json
+        [ -f "${src}/config/firefox/eon-de.js" ] && install -m 0644 "${src}/config/firefox/eon-de.js" /usr/lib/firefox/browser/defaults/preferences/eon-de.js
+    fi
+    [ -f "${src}/config/xdg-desktop-portal/portals.conf" ] && {
+        install -m 0644 "${src}/config/xdg-desktop-portal/portals.conf" /usr/share/xdg-desktop-portal/eon-de-portals.conf
+        install -m 0644 "${src}/config/xdg-desktop-portal/portals.conf" /usr/share/xdg-desktop-portal/portals.conf
+    }
+    [ -f "${src}/config/wireplumber/wireplumber.conf.d/51-eon-bluetooth-hfp.conf" ] && \
+        install -m 0644 "${src}/config/wireplumber/wireplumber.conf.d/51-eon-bluetooth-hfp.conf" /etc/wireplumber/wireplumber.conf.d/51-eon-bluetooth-hfp.conf
+
+    # Sync /etc/skel defaults and safe system styles to user profiles (preserving user accent, wallpaper, dock pins).
+    for cfg_root in /etc/skel/.config /home/*/.config; do
+        [ -d "$cfg_root" ] || continue
+        mkdir -p "${cfg_root}/labwc" "${cfg_root}/gtk-3.0" "${cfg_root}/gtk-4.0" "${cfg_root}/xdg-desktop-portal" "${cfg_root}/eon-de"
+        [ -f "${src}/config/labwc/rc.xml" ] && install -m 0644 "${src}/config/labwc/rc.xml" "${cfg_root}/labwc/rc.xml"
+        [ -f "${src}/config/labwc/autostart" ] && install -m 0755 "${src}/config/labwc/autostart" "${cfg_root}/labwc/autostart"
+        [ -f "${src}/config/labwc/themerc-override" ] && install -m 0644 "${src}/config/labwc/themerc-override" "${cfg_root}/labwc/themerc-override"
+        [ -f "${src}/config/gtk-3.0/gtk.css" ] && install -m 0644 "${src}/config/gtk-3.0/gtk.css" "${cfg_root}/gtk-3.0/gtk.css"
+        [ -f "${src}/config/gtk-4.0/gtk.css" ] && install -m 0644 "${src}/config/gtk-4.0/gtk.css" "${cfg_root}/gtk-4.0/gtk.css"
+        [ -f "${src}/config/xdg-desktop-portal/portals.conf" ] && install -m 0644 "${src}/config/xdg-desktop-portal/portals.conf" "${cfg_root}/xdg-desktop-portal/portals.conf"
+        if [ "$cfg_root" = "/etc/skel/.config" ]; then
+            [ -f "${src}/config/gtk-4.0/accent.css" ] && install -m 0644 "${src}/config/gtk-4.0/accent.css" "${cfg_root}/gtk-4.0/accent.css"
+            [ -f "${src}/config/eon-de/dock-pins.conf" ] && install -m 0644 "${src}/config/eon-de/dock-pins.conf" "${cfg_root}/eon-de/dock-pins.conf"
+        else
+            u="$(basename "$(dirname "$cfg_root")")"
+            chown -R "${u}:${u}" "${cfg_root}/labwc" "${cfg_root}/gtk-3.0" "${cfg_root}/gtk-4.0" "${cfg_root}/xdg-desktop-portal" 2>/dev/null || true
+        fi
+    done
+
+    if [ -f "${src}/scripts/debrand-apps.py" ] && command -v python3 >/dev/null 2>&1; then
+        python3 "${src}/scripts/debrand-apps.py" /usr/share/applications /usr/share/applications >/dev/null 2>&1 || true
+    fi
+    command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+    command -v gtk4-update-icon-cache >/dev/null 2>&1 && gtk4-update-icon-cache -q -t -f /usr/share/icons/hicolor >/dev/null 2>&1 || true
+    command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -f -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
+}
+
+install_eon_shell_bins_from_dir() {
+    dir="$1"
+    installed_any=0
+    if [ -f "${dir}/eon-frame" ] || [ -f "${dir}/labwc" ]; then
+        fsrc="${dir}/eon-frame"
+        [ -f "$fsrc" ] || fsrc="${dir}/labwc"
+        if atomic_install_bin "$fsrc" /usr/bin/eon-frame; then
+            ln -sfn eon-frame /usr/bin/labwc
+            NEED_REBOOT=1
+            installed_any=1
+        fi
+    fi
+    for b in eon-surface eon-dock eon-control eon-drawer eon-settings eon-phone eon-connect; do
+        if [ -f "${dir}/${b}" ]; then
+            if atomic_install_bin "${dir}/${b}" "/usr/bin/${b}"; then
+                NEED_SHELL_RELOAD=1
+                installed_any=1
+            fi
+        fi
+    done
+    if [ -f "${dir}/eon-music" ]; then
+        if atomic_install_bin "${dir}/eon-music" /usr/bin/eon-music; then
+            ln -sfn eon-music /usr/bin/amberol
+            installed_any=1
+        fi
+    fi
+    if [ -f "${dir}/amberol.gresource" ]; then
+        mkdir -p /usr/share/amberol
+        install -m 0644 "${dir}/amberol.gresource" /usr/share/amberol/amberol.gresource
+        installed_any=1
+    fi
+    [ "$installed_any" -eq 1 ]
+}
+
+download_verified_ota_bundle() {
+    slug="$1"
+    tarball_name="$2"
+    dest_dir="$3"
+    mkdir -p "$dest_dir"
+    base_dl="https://github.com/${slug}/releases/download/ota-latest"
+
+    curl -fsSL --connect-timeout 8 --max-time 180 \
+        "${base_dl}/${tarball_name}" -o "${dest_dir}/bundle.tar.gz" 2>/dev/null || return 1
+    curl -fsSL --connect-timeout 8 --max-time 30 \
+        "${base_dl}/${tarball_name}.sha256" -o "${dest_dir}/bundle.sha256" 2>/dev/null || return 1
+
+    exp_sha="$(awk 'NR==1{print $1}' "${dest_dir}/bundle.sha256")"
+    act_sha="$(sha256sum "${dest_dir}/bundle.tar.gz" | awk '{print $1}')"
+    if [ -z "$exp_sha" ] || [ "$exp_sha" != "$act_sha" ]; then
+        log "SHA-256 verification failed for ${tarball_name}."
+        return 1
+    fi
+    mkdir -p "${dest_dir}/unpack"
+    tar -xzf "${dest_dir}/bundle.tar.gz" -C "${dest_dir}/unpack" || return 1
+    return 0
+}
+
+reload_eon_shell_sessions() {
+    command -v pgrep >/dev/null 2>&1 || return 0
+    for rdir in /run/user/*; do
+        [ -d "$rdir" ] || continue
+        uid="$(basename "$rdir")"
+        uname="$(awk -F: -v u="$uid" '$3 == u { print $1; exit }' /etc/passwd 2>/dev/null || true)"
+        [ -n "$uname" ] || continue
+        wsock=""
+        for cand in "${rdir}"/wayland-*; do
+            case "$cand" in *.lock) continue ;; esac
+            if [ -S "$cand" ]; then
+                wsock="$(basename "$cand")"
+                break
+            fi
+        done
+        [ -n "$wsock" ] || continue
+        dbus_addr=""
+        [ -S "${rdir}/bus" ] && dbus_addr="unix:path=${rdir}/bus"
+
+        for svc in eon-surface eon-dock eon-control eon-drawer eon-connect; do
+            if pgrep -u "$uname" -x "$svc" >/dev/null 2>&1; then
+                pkill -u "$uname" -x "$svc" >/dev/null 2>&1 || true
+                sleep 0.15
+                su -s /bin/sh "$uname" -c \
+                    "XDG_RUNTIME_DIR='${rdir}' WAYLAND_DISPLAY='${wsock}' DBUS_SESSION_BUS_ADDRESS='${dbus_addr}' nohup /usr/bin/${svc} >/dev/null 2>&1 &" \
+                    >/dev/null 2>&1 || true
+            fi
+        done
+    done
+}
+
+run_eon_shell_update() {
+    if [ "$CHECK_ONLY" -eq 1 ]; then
+        printf 'EON OS edition            : EON Shell (EON OS-Edge)\n'
+        printf 'Installed EONos commit    : %s\n' "${EON_REPO_SHA:-none}"
+        if r_os="$(fetch_repo_sha "$REPO_SLUG")"; then
+            printf 'GitHub EONos commit       : %s (%s)\n' "$r_os" "$([ "$r_os" != "$EON_REPO_SHA" ] && echo 'UPDATE AVAILABLE' || echo 'up to date')"
+        else
+            printf 'GitHub EONos commit       : unreachable (offline)\n'
+        fi
+        printf 'Installed EON Shell commit: %s\n' "${EON_SHELL_SHA:-none}"
+        if r_sh="$(fetch_repo_sha "$SHELL_REPO_SLUG")"; then
+            printf 'GitHub EON Shell commit   : %s (%s)\n' "$r_sh" "$([ "$r_sh" != "$EON_SHELL_SHA" ] && echo 'UPDATE AVAILABLE' || echo 'up to date')"
+        else
+            printf 'GitHub EON Shell commit   : unreachable (offline)\n'
+        fi
+        printf 'Installed EON Connect     : %s\n' "${EON_CONNECT_SHA:-none}"
+        if r_co="$(fetch_repo_sha "$CONNECT_REPO_SLUG")"; then
+            printf 'GitHub EON Connect        : %s (%s)\n' "$r_co" "$([ "$r_co" != "$EON_CONNECT_SHA" ] && echo 'UPDATE AVAILABLE' || echo 'up to date')"
+        fi
+        printf 'Installed EON Music       : %s\n' "${EON_MUSIC_SHA:-none}"
+        if r_mu="$(fetch_repo_sha "$MUSIC_REPO_SLUG")"; then
+            printf 'GitHub EON Music          : %s (%s)\n' "$r_mu" "$([ "$r_mu" != "$EON_MUSIC_SHA" ] && echo 'UPDATE AVAILABLE' || echo 'up to date')"
+        fi
+        if [ "$SKIP_APK" -eq 0 ] && command -v apk >/dev/null 2>&1; then
+            printf '\nAlpine apk pending updates:\n'
+            apk upgrade --simulate --available 2>/dev/null || true
+        fi
+        if [ "$SKIP_FLATPAK" -eq 0 ] && command -v flatpak >/dev/null 2>&1; then
+            printf '\nFlatpak pending updates:\n'
+            flatpak remote-ls --updates 2>/dev/null || true
+        fi
+        pause_if_requested
+        exit 0
+    fi
+
+    mkdir -p /run "$STATE_DIR"
+    exec 9>"$LOCK_FILE"
+    if ! flock -n 9; then
+        log "Another eon-update instance is already running; exiting."
+        exit 0
+    fi
+
+    WORK_DIR="$(mktemp -d)"
+    trap 'rm -rf "$WORK_DIR"' EXIT INT TERM
+
+    UPDATED_ITEMS=""
+    NEED_SHELL_RELOAD=0
+    NEED_REBOOT=0
+
+    # 1. Optional local prebuilt directory override
+    if [ -n "$APPLETS_FROM_DIR" ]; then
+        log "Installing local EON Shell binaries from ${APPLETS_FROM_DIR}..."
+        if install_eon_shell_bins_from_dir "$APPLETS_FROM_DIR"; then
+            UPDATED_ITEMS="${UPDATED_ITEMS} eon-shell(local)"
+        fi
+    fi
+
+    # 2. Sync base EONos repo (updater self-update, wallpapers, services, OTA timers)
+    if r_os="$(fetch_repo_sha "$REPO_SLUG")"; then
+        if [ "$FORCE" -eq 1 ] || [ "$r_os" != "$EON_REPO_SHA" ]; then
+            log "Syncing EON OS base scripts (${r_os})..."
+            if curl -fsSL --connect-timeout 8 --max-time 120 "https://codeload.github.com/${REPO_SLUG}/tar.gz/${r_os}" -o "${WORK_DIR}/os.tar.gz"; then
+                mkdir -p "${WORK_DIR}/os-src"
+                tar -xzf "${WORK_DIR}/os.tar.gz" -C "${WORK_DIR}/os-src" --strip-components=1
+                sync_eon_shell_base_from_os_repo "${WORK_DIR}/os-src"
+                EON_REPO_SHA="$r_os"
+                UPDATED_ITEMS="${UPDATED_ITEMS} base-scripts"
+                save_state
+            fi
+        fi
+    fi
+
+    # 3. Sync EON Shell configs, themes, desktop files & prebuilt musl OTA bundle
+    if r_sh="$(fetch_repo_sha "$SHELL_REPO_SLUG")"; then
+        if [ "$FORCE" -eq 1 ] || [ "$r_sh" != "$EON_SHELL_SHA" ]; then
+            log "Fetching EON Shell snapshot (${r_sh})..."
+            if curl -fsSL --connect-timeout 8 --max-time 120 "https://codeload.github.com/${SHELL_REPO_SLUG}/tar.gz/${r_sh}" -o "${WORK_DIR}/shell.tar.gz"; then
+                mkdir -p "${WORK_DIR}/shell-src"
+                tar -xzf "${WORK_DIR}/shell.tar.gz" -C "${WORK_DIR}/shell-src" --strip-components=1
+                sync_eon_shell_files_from_repo "${WORK_DIR}/shell-src"
+                EON_WANTED_SHELL_HASH="$(compute_shell_src_hash "${WORK_DIR}/shell-src")"
+                EON_SHELL_SHA="$r_sh"
+                NEED_SHELL_RELOAD=1
+                UPDATED_ITEMS="${UPDATED_ITEMS} shell-configs"
+                save_state
+            fi
+        else
+            log "EON Shell configs already at latest commit (${r_sh})."
+        fi
+
+        if [ "$SKIP_APPLETS" -eq 0 ] && [ -z "$APPLETS_FROM_DIR" ]; then
+            if [ "$FORCE" -eq 1 ] || [ -z "$EON_SHELL_HASH" ] || [ "$EON_WANTED_SHELL_HASH" != "$EON_SHELL_HASH" ]; then
+                log "Checking prebuilt EON Shell OTA bundle (ota-latest)..."
+                if download_verified_ota_bundle "$SHELL_REPO_SLUG" "eon-shell-x86_64-musl.tar.gz" "${WORK_DIR}/ota-shell"; then
+                    b_hash="$(tr -d '[:space:]' < "${WORK_DIR}/ota-shell/unpack/shell-src.sha256" 2>/dev/null || true)"
+                    if [ -z "$EON_WANTED_SHELL_HASH" ] || [ -z "$b_hash" ] || [ "$b_hash" = "$EON_WANTED_SHELL_HASH" ] || [ "$FORCE" -eq 1 ]; then
+                        if install_eon_shell_bins_from_dir "${WORK_DIR}/ota-shell/unpack"; then
+                            EON_SHELL_HASH="${b_hash:-$EON_WANTED_SHELL_HASH}"
+                            UPDATED_ITEMS="${UPDATED_ITEMS} eon-shell"
+                            save_state
+                        fi
+                    else
+                        log "EON Shell OTA bundle still building on GitHub Actions; will retry automatically."
+                    fi
+                fi
+            fi
+        fi
+    else
+        log "GitHub unreachable (offline); skipping EON Shell sync."
+    fi
+
+    # 4. Sync EON Connect prebuilt OTA bundle (if updated)
+    if [ "$SKIP_APPLETS" -eq 0 ] && [ -z "$APPLETS_FROM_DIR" ]; then
+        if r_co="$(fetch_repo_sha "$CONNECT_REPO_SLUG")"; then
+            if [ "$FORCE" -eq 1 ] || [ "$r_co" != "$EON_CONNECT_SHA" ]; then
+                if download_verified_ota_bundle "$CONNECT_REPO_SLUG" "eon-connect-x86_64-musl.tar.gz" "${WORK_DIR}/ota-connect"; then
+                    if install_eon_shell_bins_from_dir "${WORK_DIR}/ota-connect/unpack"; then
+                        EON_CONNECT_SHA="$r_co"
+                        UPDATED_ITEMS="${UPDATED_ITEMS} eon-connect"
+                        save_state
+                    fi
+                fi
+            fi
+        fi
+        # 5. Sync EON Music prebuilt OTA bundle (if updated)
+        if r_mu="$(fetch_repo_sha "$MUSIC_REPO_SLUG")"; then
+            if [ "$FORCE" -eq 1 ] || [ "$r_mu" != "$EON_MUSIC_SHA" ]; then
+                if download_verified_ota_bundle "$MUSIC_REPO_SLUG" "eon-music-x86_64-musl.tar.gz" "${WORK_DIR}/ota-music"; then
+                    if install_eon_shell_bins_from_dir "${WORK_DIR}/ota-music/unpack"; then
+                        EON_MUSIC_SHA="$r_mu"
+                        UPDATED_ITEMS="${UPDATED_ITEMS} eon-music"
+                        save_state
+                    fi
+                fi
+            fi
+        fi
+    fi
+
+    # 6. Alpine Linux apk system package upgrade + initramfs rebuild on kernel upgrade
+    if [ "$SKIP_APK" -eq 0 ] && command -v apk >/dev/null 2>&1; then
+        kmods_before="$(ls -1 /lib/modules 2>/dev/null | sort | tr '\n' ' ' || true)"
+        log "Checking Alpine apk updates..."
+        if apk update >/dev/null 2>&1; then
+            apk_sim="$(apk upgrade --simulate --available 2>/dev/null || true)"
+            if printf '%s\n' "$apk_sim" | grep -qE 'Upgrading|Installing|Replacing'; then
+                log "Upgrading Alpine system packages..."
+                apk upgrade --available
+                UPDATED_ITEMS="${UPDATED_ITEMS} apk-packages"
+                kmods_after="$(ls -1 /lib/modules 2>/dev/null | sort | tr '\n' ' ' || true)"
+                if [ "$kmods_before" != "$kmods_after" ] && [ -x /usr/share/mkinitfs/initramfs-eon-disk ]; then
+                    latest_kver="$(ls -1t /lib/modules 2>/dev/null | head -n 1 || true)"
+                    if [ -n "$latest_kver" ]; then
+                        log "Kernel updated to ${latest_kver}; regenerating /boot/initramfs-lts..."
+                        mkinitfs -C zstd \
+                            -c /etc/mkinitfs/mkinitfs.conf \
+                            -i /usr/share/mkinitfs/initramfs-eon-disk \
+                            -o /boot/initramfs-lts \
+                            "$latest_kver"
+                        NEED_REBOOT=1
+                    fi
+                fi
+            else
+                log "Alpine packages are up to date."
+            fi
+        fi
+    fi
+
+    # 7. Flatpak application updates
+    if [ "$SKIP_FLATPAK" -eq 0 ] && command -v flatpak >/dev/null 2>&1; then
+        log "Checking Flatpak updates..."
+        if flatpak remote-ls --updates 2>/dev/null | grep -q .; then
+            flatpak update -y --noninteractive || true
+            UPDATED_ITEMS="${UPDATED_ITEMS} flatpak"
+        fi
+    fi
+
+    # 8. Hot-reload updated EON Shell daemons
+    if [ "$NEED_SHELL_RELOAD" -eq 1 ] && [ "$NO_RESTART" -eq 0 ]; then
+        log "Reloading EON Shell daemons..."
+        reload_eon_shell_sessions
+    fi
+
+    if [ -n "$UPDATED_ITEMS" ]; then
+        log "Updated:${UPDATED_ITEMS}"
+        if [ "$NEED_REBOOT" -eq 1 ]; then
+            notify_desktop "EON OS оновлено" "Оновлено систему (${UPDATED_ITEMS}). Перезавантажте ПК для застосування змін ядра або композитора."
+        else
+            notify_desktop "EON OS оновлено" "Встановлено оновлення:${UPDATED_ITEMS}."
+        fi
+    else
+        log "Everything is up to date."
+    fi
+
+    pause_if_requested
+    exit 0
+}
+
 load_state
+
+if is_eon_shell_edition; then
+    run_eon_shell_update
+fi
 
 if [ "$CHECK_ONLY" -eq 1 ]; then
     printf 'Installed Eon repo commit : %s\n' "${EON_REPO_SHA:-none}"

@@ -12,6 +12,8 @@ require_root "$@"
 
 if [ "$EDITION" = "cosmic" ]; then
     ISO_OUT="${OUT_DIR}/eon-os.iso"
+elif [ "$EDITION" = "eon-de" ]; then
+    ISO_OUT="${OUT_DIR}/EON OS-Edge.iso"
 else
     ISO_OUT="${OUT_DIR}/eon-os-${EDITION}.iso"
 fi
