@@ -135,6 +135,13 @@
     },
     {
       type: "screen",
+      src: "assets/showcase/screen-eon-drawer-live.jpg",
+      capKey: "gal_cap_11",
+      alt: "Live screenshot of EON Shell 4-column application drawer with Telegram, LibreOffice, EON Phone, and online telemetry ring",
+      portrait: true,
+    },
+    {
+      type: "screen",
       src: "assets/showcase/screen-eon-drawer.png",
       capKey: "gal_cap_8",
       alt: "Screenshot of EON Shell 4-column app launcher with pill search bar",
