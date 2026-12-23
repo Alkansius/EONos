@@ -2470,3 +2470,80 @@ html[data-theme="light"] .connect-sub-card {
     flex-wrap: wrap;
   }
 }
+
+
+/* Section: Credits & Gratitude */
+.tile-credit {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tile-credit h3 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.tile-credit p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-muted);
+  flex: 1 1 auto;
+}
+
+.credit-link {
+  align-self: flex-start;
+  margin-top: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #8ceef0;
+  background: rgba(55, 199, 201, 0.1);
+  border: 1px solid rgba(55, 199, 201, 0.28);
+  transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+
+.credit-link:hover {
+  background: rgba(55, 199, 201, 0.2);
+  border-color: rgba(62, 195, 228, 0.6);
+  transform: translateY(-1px);
+}
+
+html[data-theme="light"] .credit-link {
+  color: #076670;
+  background: rgba(13, 141, 153, 0.1);
+  border-color: rgba(13, 141, 153, 0.3);
+}
+
+html[data-theme="light"] .credit-link:hover {
+  background: #0d8d99;
+  border-color: #0d8d99;
+  color: #ffffff;
+}
+
+.tile-credit-hero {
+  background:
+    radial-gradient(ellipse 80% 90% at 12% 0%, rgba(55, 199, 201, 0.2), transparent 62%),
+    radial-gradient(ellipse 65% 80% at 90% 100%, rgba(62, 195, 228, 0.14), transparent 65%),
+    var(--tile-bg);
+  border-color: rgba(55, 199, 201, 0.34);
+}
+
+.tile-credit-hero h3 {
+  font-size: 22px;
+}
+
+.tile-credit-hero p {
+  font-size: 15px;
+  max-width: 78ch;
+}
+
+html[data-theme="light"] .tile-credit-hero {
+  background:
+    radial-gradient(ellipse 80% 90% at 12% 0%, rgba(55, 199, 201, 0.2), transparent 62%),
+    var(--tile-bg);
+  border-color: rgba(13, 141, 153, 0.36);
+}
