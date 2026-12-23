@@ -2202,3 +2202,238 @@ html[data-theme="light"] .footer-bottom {
 html[data-theme="light"] .footer-col a:hover {
   color: #0b7a85;
 }
+
+
+/* 15-Language Compact Glass Selector */
+.lang-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px 0 11px;
+  height: 34px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  color: var(--text-main);
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.lang-select-wrap:hover,
+.lang-select-wrap:focus-within {
+  border-color: rgba(55, 199, 201, 0.55);
+  background: rgba(55, 199, 201, 0.12);
+}
+
+.lang-globe-icon {
+  width: 15px;
+  height: 15px;
+  color: #6ce5e8;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.lang-select {
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 4px 18px 4px 0;
+  cursor: pointer;
+  outline: none;
+  max-width: 128px;
+}
+
+.lang-select option {
+  background: #0d151e;
+  color: #f1f6f9;
+}
+
+.lang-chevron {
+  position: absolute;
+  right: 9px;
+  width: 12px;
+  height: 12px;
+  color: var(--text-dim);
+  pointer-events: none;
+}
+
+/* Section: EON Connect x Sailfish OS */
+.tile-connect-info {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background:
+    radial-gradient(ellipse 90% 60% at 10% 0%, rgba(55, 199, 201, 0.16), transparent 64%),
+    var(--tile-bg);
+  border-color: rgba(55, 199, 201, 0.28);
+}
+
+.tile-connect-info h3,
+.tile-music-info h3 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.tile-connect-media {
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background:
+    radial-gradient(ellipse 80% 60% at 90% 10%, rgba(62, 195, 228, 0.12), transparent 62%),
+    var(--tile-bg);
+}
+
+.connect-hero-photo {
+  aspect-ratio: 16 / 10;
+  background: #05090e;
+}
+
+.connect-hero-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 280ms ease;
+}
+
+.connect-hero-photo:hover img {
+  transform: scale(1.02);
+}
+
+.connect-sub-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.connect-sub-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.connect-sub-frame {
+  aspect-ratio: 16 / 10;
+  background: #060a10;
+  border-radius: 11px;
+  overflow: hidden;
+}
+
+.connect-sub-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 260ms ease;
+}
+
+.connect-sub-frame.is-contain img {
+  object-fit: contain;
+  background: #05090e;
+}
+
+.connect-sub-frame:hover img {
+  transform: scale(1.03);
+}
+
+.connect-sub-cap {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  line-height: 1.4;
+  padding: 0 2px;
+}
+
+/* Section: EON Music Spotlight */
+.tile-music-media {
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background:
+    radial-gradient(ellipse 85% 65% at 15% 15%, rgba(20, 198, 238, 0.14), transparent 62%),
+    var(--tile-bg);
+}
+
+.music-stage-frame {
+  aspect-ratio: 16 / 9;
+  background: #05090e;
+}
+
+.music-stage-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 280ms ease;
+}
+
+.music-stage-frame:hover img {
+  transform: scale(1.02);
+}
+
+.tile-music-info {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background:
+    radial-gradient(ellipse 85% 65% at 92% 0%, rgba(55, 199, 201, 0.15), transparent 62%),
+    var(--tile-bg);
+  border-color: rgba(55, 199, 201, 0.26);
+}
+
+/* Light theme overrides for new sections & 15-language selector */
+html[data-theme="light"] .lang-select-wrap {
+  background: rgba(12, 34, 48, 0.05);
+  border-color: rgba(14, 38, 54, 0.14);
+  color: #0e2230;
+}
+
+html[data-theme="light"] .lang-select-wrap:hover,
+html[data-theme="light"] .lang-select-wrap:focus-within {
+  background: rgba(13, 141, 153, 0.1);
+  border-color: rgba(13, 141, 153, 0.45);
+}
+
+html[data-theme="light"] .lang-globe-icon {
+  color: #0b7a85;
+}
+
+html[data-theme="light"] .lang-select option {
+  background: #ffffff;
+  color: #0e2230;
+}
+
+html[data-theme="light"] .tile-connect-info,
+html[data-theme="light"] .tile-music-info {
+  background:
+    radial-gradient(ellipse 85% 65% at 10% 0%, rgba(55, 199, 201, 0.18), transparent 62%),
+    var(--tile-bg);
+  border-color: rgba(13, 141, 153, 0.32);
+}
+
+html[data-theme="light"] .tile-connect-media,
+html[data-theme="light"] .tile-music-media {
+  background:
+    radial-gradient(ellipse 80% 60% at 88% 10%, rgba(62, 195, 228, 0.15), transparent 62%),
+    var(--tile-bg);
+}
+
+html[data-theme="light"] .connect-sub-card {
+  background: rgba(255, 255, 255, 0.7);
+  border-color: rgba(14, 38, 54, 0.11);
+}
+
+@media (max-width: 680px) {
+  .connect-sub-grid {
+    grid-template-columns: 1fr;
+  }
+}

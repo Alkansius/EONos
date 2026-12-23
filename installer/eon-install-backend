@@ -241,6 +241,7 @@ if [ -f "${TARGET}/etc/profile.d/99-eon-env.sh" ]; then
     fi
 fi
 
+XKB_MODEL="pc105"
 case "$KEYBOARD" in
     ua+us) SEC_KB="ua" ;;
     pl+us) SEC_KB="pl" ;;
@@ -256,19 +257,44 @@ case "$KEYBOARD" in
     ge+us) SEC_KB="ge" ;;
     am+us) SEC_KB="am" ;;
     kz+us) SEC_KB="kz" ;;
+    br)    SEC_KB="__br_only__" ; XKB_MODEL="abnt2" ;;
+    br+us) SEC_KB="__br_us__"   ; XKB_MODEL="abnt2" ;;
     *)     SEC_KB="" ;;
 esac
 
-if [ -n "$SEC_KB" ]; then
+if [ "$SEC_KB" = "__br_only__" ]; then
+    XKB_SOURCES="[('xkb', 'br')]"
+    COSMIC_XKB_LAYOUT="br"
+    COSMIC_XKB_VARIANT=""
+    COSMIC_XKB_OPTIONS="None"
+    EON_XKB_OPTIONS=""
+elif [ "$SEC_KB" = "__br_us__" ]; then
+    XKB_SOURCES="[('xkb', 'br'), ('xkb', 'us')]"
+    COSMIC_XKB_LAYOUT="br,us"
+    COSMIC_XKB_VARIANT=","
+    COSMIC_XKB_OPTIONS='Some("grp:alt_shift_toggle")'
+    EON_XKB_OPTIONS="grp:win_space_toggle"
+elif [ -n "$SEC_KB" ]; then
     XKB_SOURCES="[('xkb', 'us'), ('xkb', '${SEC_KB}')]"
     COSMIC_XKB_LAYOUT="us,${SEC_KB}"
     COSMIC_XKB_VARIANT=","
     COSMIC_XKB_OPTIONS='Some("grp:alt_shift_toggle")'
+    EON_XKB_OPTIONS="grp:win_space_toggle"
 else
     XKB_SOURCES="[('xkb', 'us')]"
     COSMIC_XKB_LAYOUT="us"
     COSMIC_XKB_VARIANT=""
     COSMIC_XKB_OPTIONS="None"
+    EON_XKB_OPTIONS=""
+fi
+
+if [ -f "${TARGET}/etc/profile.d/99-eon-env.sh" ]; then
+    sed -i '/^export XKB_DEFAULT_LAYOUT=/d;/^export XKB_DEFAULT_MODEL=/d;/^export XKB_DEFAULT_OPTIONS=/d' "${TARGET}/etc/profile.d/99-eon-env.sh"
+    {
+        printf 'export XKB_DEFAULT_LAYOUT="%s"\n' "$COSMIC_XKB_LAYOUT"
+        printf 'export XKB_DEFAULT_MODEL="%s"\n' "$XKB_MODEL"
+        [ -n "$EON_XKB_OPTIONS" ] && printf 'export XKB_DEFAULT_OPTIONS="%s"\n' "$EON_XKB_OPTIONS"
+    } >> "${TARGET}/etc/profile.d/99-eon-env.sh"
 fi
 
 write_cosmic_xkb_config() {
@@ -277,7 +303,7 @@ write_cosmic_xkb_config() {
     cat > "${cfg_root}/com.system76.CosmicComp/v1/xkb_config" <<EOF
 (
     rules: "",
-    model: "pc105",
+    model: "${XKB_MODEL}",
     layout: "${COSMIC_XKB_LAYOUT}",
     variant: "${COSMIC_XKB_VARIANT}",
     options: ${COSMIC_XKB_OPTIONS},

@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Eon OS — Швидка, мінімалістична Linux-система на Alpine, Linux 7.3 та Eon COSMIC</title>
-  <meta name="description" id="metaDesc" content="Eon OS — майбутня легка операційна система в активній розробці на базі Alpine Linux 3.25 (musl), ядра Linux 7.3, OpenRC, Limine та середовища Eon COSMIC." />
-  <meta property="og:title" content="Eon OS · Alpine Linux + Eon COSMIC" />
-  <meta property="og:description" id="ogDesc" content="Майбутня швидка та чиста Linux-система в активній розробці на Alpine 3.25, Linux 7.3, OpenRC і Eon COSMIC з власними Rust-віджетами." />
+  <title>EON OS — Швидка, мінімалістична Linux-система на Alpine 3.25, Linux 7.3 та EON Shell</title>
+  <meta name="description" id="metaDesc" content="EON OS — легка модульна операційна система на базі Alpine Linux 3.25 (musl), ядра Linux 7.3, OpenRC, Limine, власної оболонки EON Shell (Rust + GTK4), мосту EON Connect для Sailfish OS та плеєра EON Music." />
+  <meta property="og:title" content="EON OS · Alpine Linux + EON Shell" />
+  <meta property="og:description" id="ogDesc" content="Швидка та мінімалістична Linux-система на Alpine 3.25, Linux 7.3, OpenRC і власному EON Shell із EON Connect (Sailfish OS) та EON Music." />
   <meta property="og:type" content="website" />
   <link rel="icon" type="image/svg+xml" href="assets/Logo.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -24,23 +24,24 @@
   <!-- Floating Glass Header -->
   <header class="site-header">
     <div class="header-inner">
-      <a href="#top" class="brand" aria-label="Eon OS home">
+      <a href="#top" class="brand" aria-label="EON OS home">
         <span class="logo-tile" aria-hidden="true">
           <img src="assets/figma/logo-tile.png" alt="" />
         </span>
         <span class="brand-meta">
-          <span class="brand-name">Eon OS</span>
-          <span class="brand-sub" data-i18n="brand_sub">Alpine · Eon COSMIC</span>
+          <span class="brand-name">EON OS</span>
+          <span class="brand-sub" data-i18n="brand_sub">Alpine · EON Shell</span>
         </span>
       </a>
 
       <nav class="nav-links" aria-label="Primary navigation">
         <a href="#about" data-i18n="nav_about">Про систему</a>
+        <a href="#connect" data-i18n="nav_connect">EON Connect</a>
+        <a href="#music" data-i18n="nav_music">EON Music</a>
         <a href="#flatpak" data-i18n="nav_flatpak">Flatpak</a>
         <a href="#gallery" data-i18n="nav_gallery">Галерея і стек</a>
-        <a href="#devices" data-i18n="nav_devices">Пристрої і Roadmap</a>
+        <a href="#devices" data-i18n="nav_devices">Roadmap</a>
         <a href="#support" data-i18n="nav_support">Підтримати</a>
-        <a href="#community" data-i18n="nav_community">Спільнота</a>
       </nav>
 
       <div class="header-actions">
@@ -59,10 +60,35 @@
             <path d="M20.2 14.6A8.5 8.5 0 0 1 9.4 3.8a8.5 8.5 0 1 0 10.8 10.8Z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
           </svg>
         </button>
-        <div class="lang-switch" role="group" aria-label="Language switch">
-          <button type="button" class="lang-btn active" data-lang="uk">UA</button>
-          <button type="button" class="lang-btn" data-lang="en">EN</button>
+
+        <div class="lang-select-wrap" title="System languages (16)">
+          <svg class="lang-globe-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8"/>
+            <path d="M3.6 9h16.8M3.6 15h16.8M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18" stroke="currentColor" stroke-width="1.6"/>
+          </svg>
+          <select class="lang-select" id="headerLangSelect" aria-label="Select website language">
+            <option value="uk">UA · Українська</option>
+            <option value="en">EN · English</option>
+            <option value="pt_BR">BR · Português</option>
+            <option value="pl">PL · Polski</option>
+            <option value="cs">CS · Čeština</option>
+            <option value="de">DE · Deutsch</option>
+            <option value="fr">FR · Français</option>
+            <option value="nl">NL · Nederlands</option>
+            <option value="nb">NB · Norsk</option>
+            <option value="sv">SV · Svenska</option>
+            <option value="fi">FI · Suomi</option>
+            <option value="ro">RO · Română</option>
+            <option value="hu">HU · Magyar</option>
+            <option value="ka">KA · ქართული</option>
+            <option value="hy">HY · Հայերեն</option>
+            <option value="kk">KK · Қазақша</option>
+          </select>
+          <svg class="lang-chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="m7 10 5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
         </div>
+
         <a
           class="btn-ghost btn-star"
           href="https://github.com/Alkansius/EONos"
@@ -79,7 +105,7 @@
           target="_blank"
           rel="noopener noreferrer"
           data-i18n="cta_get"
-        >Get Eon OS</a>
+        >Get EON OS</a>
         <button
           type="button"
           class="menu-toggle"
@@ -96,11 +122,12 @@
 
     <div class="mobile-drawer" id="mobileDrawer" hidden>
       <a href="#about" data-i18n="nav_about">Про систему</a>
+      <a href="#connect" data-i18n="nav_connect">EON Connect</a>
+      <a href="#music" data-i18n="nav_music">EON Music</a>
       <a href="#flatpak" data-i18n="nav_flatpak">Flatpak</a>
       <a href="#gallery" data-i18n="nav_gallery">Галерея і стек</a>
-      <a href="#devices" data-i18n="nav_devices">Пристрої і Roadmap</a>
+      <a href="#devices" data-i18n="nav_devices">Roadmap</a>
       <a href="#support" data-i18n="nav_support">Підтримати</a>
-      <a href="#community" data-i18n="nav_community">Спільнота</a>
       <div class="mobile-drawer-actions">
         <a
           class="btn-ghost"
@@ -115,7 +142,7 @@
           target="_blank"
           rel="noopener noreferrer"
           data-i18n="cta_get"
-        >Get Eon OS</a>
+        >Get EON OS</a>
       </div>
     </div>
   </header>
@@ -128,16 +155,16 @@
         <article class="bento-tile tile-hero-copy span-5">
           <div class="pill-badge">
             <span class="pill-dot" aria-hidden="true"></span>
-            <span id="releaseBadgeText" data-i18n="hero_pill">У розробці · Alpine 3.25 · Eon COSMIC</span>
+            <span id="releaseBadgeText" data-i18n="hero_pill">EON OS-Edge · Alpine 3.25 · EON Shell</span>
           </div>
 
           <h1 class="hero-title">
             <span data-i18n="hero_t1">Швидкий. Мінімалістичний.</span><br />
-            <span class="text-gradient" data-i18n="hero_t2">Чистий Eon COSMIC.</span>
+            <span class="text-gradient" data-i18n="hero_t2">Власний EON Shell.</span>
           </h1>
 
           <p class="hero-subtitle" data-i18n="hero_subtitle">
-            Легка модульна Linux-система на базі Alpine Linux 3.25 (musl) та OpenRC з ядром Linux 7.3, кастомним екраном входу й блокування eon-greeter, плавними анімаціями та власними Rust-віджетами панелі.
+            Легка модульна Linux-система на базі Alpine Linux 3.25 (musl) та OpenRC з ядром Linux 7.3, власною Wayland-оболонкою EON Shell (Rust + GTK4 + EON Frame), мостом EON Connect для Sailfish OS, плеєром EON Music та автоматичними OTA-оновленнями.
           </p>
 
           <div class="cta-row">
@@ -148,7 +175,7 @@
               target="_blank"
               rel="noopener noreferrer"
               data-i18n="cta_get_iso"
-            >Get Eon OS · ISO</a>
+            >Get EON OS · ISO</a>
             <a
               class="btn-ghost btn-lg"
               href="https://github.com/Alkansius/EONos"
@@ -171,21 +198,21 @@
               type="button"
               class="zoomable-frame hero-display"
               id="heroLightboxTrigger"
-              data-lightbox-src="assets/showcase/screen-control-center.jpg"
+              data-lightbox-src="assets/showcase/screen-eon-hero-music.jpg"
               data-lightbox-key="cap_hero_hub"
               aria-label="Zoom hero desktop showcase"
             >
               <img
                 id="heroDisplayImg"
-                src="assets/showcase/screen-control-center.jpg"
-                alt="Eon OS running Eon COSMIC with custom Rust Control Center hub"
+                src="assets/showcase/screen-eon-hero-music.jpg"
+                alt="EON OS running EON Shell with frosted Ambience Control Center and EON Music"
                 class="hero-screen-img"
               />
             </button>
             <div class="hero-switcher" role="tablist" aria-label="Hero desktop views">
-              <button type="button" class="hero-switch-btn active" role="tab" aria-selected="true" data-hero-idx="0" data-i18n="hero_v1">Центр керування</button>
-              <button type="button" class="hero-switch-btn" role="tab" aria-selected="false" data-hero-idx="1" data-i18n="hero_v2">fastfetch + htop</button>
-              <button type="button" class="hero-switch-btn" role="tab" aria-selected="false" data-hero-idx="2" data-i18n="hero_v3">Простори й крамниця</button>
+              <button type="button" class="hero-switch-btn active" role="tab" aria-selected="true" data-hero-idx="0" data-i18n="hero_v1">EON Shell + Музика</button>
+              <button type="button" class="hero-switch-btn" role="tab" aria-selected="false" data-hero-idx="1" data-i18n="hero_v2">EON Connect + Sailfish</button>
+              <button type="button" class="hero-switch-btn" role="tab" aria-selected="false" data-hero-idx="2" data-i18n="hero_v3">Меню програм</button>
             </div>
           </div>
         </article>
@@ -194,24 +221,24 @@
         <article class="bento-tile tile-stat span-3">
           <span class="stat-label" data-i18n="chip1_k">без systemd</span>
           <strong class="stat-value" data-i18n="chip1_v">Alpine 3.25 · musl</strong>
-          <span class="stat-meta" data-i18n="chip1_m">~908 МБ RAM у роботі</span>
+          <span class="stat-meta" data-i18n="chip1_m">Миттєвий старт OpenRC</span>
         </article>
 
         <article class="bento-tile tile-stat span-3">
           <span class="stat-label" data-i18n="chip2_k">AMD + Intel VA-API</span>
-          <strong class="stat-value" data-i18n="chip2_v">Linux 7.3</strong>
+          <strong class="stat-value" data-i18n="chip2_v">Linux 7.3 LTS</strong>
           <span class="stat-meta" data-i18n="chip2_m">Vulkan і драйвери з коробки</span>
         </article>
 
         <article class="bento-tile tile-stat span-3">
-          <span class="stat-label" data-i18n="chip3_k">libcosmic + iced</span>
-          <strong class="stat-value" data-i18n="chip3_v">Eon COSMIC · Rust</strong>
-          <span class="stat-meta" data-i18n="chip3_m">60fps анімації та плавний драг</span>
+          <span class="stat-label" data-i18n="chip3_k">Rust + GTK4 + EON Frame</span>
+          <strong class="stat-value" data-i18n="chip3_v">EON Shell · Wayland</strong>
+          <span class="stat-meta" data-i18n="chip3_m">CRT-анімації та матове скло</span>
         </article>
 
         <article class="bento-tile tile-stat span-3">
-          <span class="stat-label" data-i18n="chip4_k">8+ ГБ рекомендовано</span>
-          <strong class="stat-value" data-i18n="chip4_v">від 4 ГБ RAM</strong>
+          <span class="stat-label" data-i18n="chip4_k">комфортно на 4 ГБ</span>
+          <strong class="stat-value" data-i18n="chip4_v">від 2 ГБ RAM</strong>
           <span class="stat-meta" data-i18n="chip4_m">OTA-оновлення через eon-update</span>
         </article>
       </div>
@@ -221,9 +248,9 @@
     <section class="bento-section reveal" id="about">
       <div class="section-heading">
         <span class="kicker" data-i18n="about_kicker">Про систему</span>
-        <h2 data-i18n="about_title">Модульна легкість у кожній деталі</h2>
+        <h2 data-i18n="about_title">Власна оболонка EON Shell — без компромісів</h2>
         <p class="section-desc" data-i18n="about_desc">
-          Побудована з прозорих шарів без systemd: миттєвий OpenRC, власні Rust-аплети, кастомний екран входу й блокування та плавні анімації композитора.
+          EON OS-Edge повністю перейшла на власну легку Wayland-оболонку EON Shell поверх Alpine Linux 3.25 та OpenRC: нуль зайвих шарів, миттєвий відгук і повний контроль над кожним пікселем.
         </p>
       </div>
 
@@ -235,7 +262,7 @@
             <span class="tile-tag">OpenRC · musl</span>
           </div>
           <h3 data-i18n="p1_title">Alpine Linux 3.25 + OpenRC</h3>
-          <p data-i18n="p1_desc">Компактний userspace на musl libc, швидкий старт без systemd, підтримка Flatpak (Flathub), PWA-вебдодатків і чиста файлова база.</p>
+          <p data-i18n="p1_desc">Надлегка база на musl libc без systemd, миттєве завантаження, автоматичне масштабування 125% на ноутбуках до 15.6" та підтримка Flatpak (Flathub).</p>
         </article>
 
         <!-- Feature 02 with Ring Diagram -->
@@ -243,10 +270,10 @@
           <div class="tile-ring-copy">
             <div class="tile-top-row">
               <span class="pillar-num">02</span>
-              <span class="tile-tag" data-i18n="about_center_badge">Архітектура Eon-Shell</span>
+              <span class="tile-tag" data-i18n="about_center_badge">Архітектура EON Shell</span>
             </div>
-            <h3 data-i18n="p2_title">Eon COSMIC + Rust-віджети</h3>
-            <p data-i18n="p2_desc">Власні аплети на libcosmic: тризонне кільце телеметрії з анімованим центром керування та 4-колонкове меню програм із живим пошуком.</p>
+            <h3 data-i18n="p2_title">EON Shell на Rust + GTK4</h3>
+            <p data-i18n="p2_desc">Модульні демони eon-dock, eon-control, eon-drawer та eon-surface: тризонне кільце телеметрії, матове скло Sailfish Ambience, плавне приховування дока по подвійному кліку й гарячий кут.</p>
           </div>
           <button
             type="button"
@@ -262,42 +289,42 @@
           </button>
         </article>
 
-        <!-- Laptop Visuals Bento Pair -->
+        <!-- Visual Bento Pair (Updated EON Shell Mockup + Real Hardware Photo) -->
         <article class="bento-tile tile-media-card span-6">
           <button
             type="button"
             class="zoomable-frame laptop-frame"
-            data-lightbox-src="assets/showcase/laptop-multitask.png"
+            data-lightbox-src="assets/showcase/laptop-eon-settings.png"
             data-lightbox-key="cap_about_left"
-            aria-label="Zoom Eon Shell multitasking laptop showcase"
+            aria-label="Zoom EON Settings and OTA updates laptop mockup"
           >
             <img
-              src="assets/showcase/laptop-multitask.png"
-              alt="Eon OS laptop showing multitasking with fastfetch, htop, Files, and Text Editor"
+              src="assets/showcase/laptop-eon-settings.png"
+              alt="EON OS laptop showing native EON Settings with OTA updates and EON Shell system info"
             />
           </button>
           <div class="media-card-foot">
-            <span class="media-card-title" data-i18n="about_card1_t">Мультизадачність і робочі простори</span>
-            <span class="media-card-sub" data-i18n="about_card1_s">Тайлінг, швидкий огляд по Super та чисті нативні вікна</span>
+            <span class="media-card-title" data-i18n="about_card1_t">Нативні Налаштування та OTA-оновлення</span>
+            <span class="media-card-sub" data-i18n="about_card1_s">16 мов інтерфейсу, живлення swayidle, аватар профілю й оновлення eon-update в один клік</span>
           </div>
         </article>
 
         <article class="bento-tile tile-media-card span-6">
           <button
             type="button"
-            class="zoomable-frame laptop-frame"
-            data-lightbox-src="assets/showcase/laptop-fastfetch.png"
+            class="zoomable-frame framed-photo connect-hero-photo"
+            data-lightbox-src="assets/showcase/photo-elitebook-desktop.jpg"
             data-lightbox-key="cap_about_right"
-            aria-label="Zoom Eon OS fastfetch laptop showcase"
+            aria-label="Zoom EON OS running on HP EliteBook alongside Sony Xperia XA2"
           >
             <img
-              src="assets/showcase/laptop-fastfetch.png"
-              alt="Eon OS laptop showing fastfetch system overview on Alpine 3.25 and Eon COSMIC"
+              src="assets/showcase/photo-elitebook-desktop.jpg"
+              alt="HP EliteBook running EON OS clean desktop next to Sony Xperia XA2 with matching EON wallpaper"
             />
           </button>
           <div class="media-card-foot">
             <span class="media-card-title" data-i18n="about_card2_t">Мінімальне споживання ресурсів</span>
-            <span class="media-card-sub" data-i18n="about_card2_s">Комфортна робота навіть на 4 ГБ RAM і базових ноутбуках</span>
+            <span class="media-card-sub" data-i18n="about_card2_s">Старт від 2 ГБ RAM і абсолютно плавна щоденна робота на 4 ГБ — перевірено на реальному залізі</span>
           </div>
         </article>
 
@@ -308,16 +335,16 @@
             <span class="tile-tag">Vulkan · VA-API</span>
           </div>
           <h3 data-i18n="p3_title">Драйвери й живлення з коробки</h3>
-          <p data-i18n="p3_desc">Повна підтримка AMD і Intel GPU, профілі живлення через upower + power-profiles-daemon, ZRAM та автопідключення дисків udisks2 + gvfs.</p>
+          <p data-i18n="p3_desc">Повна підтримка AMD і Intel GPU, ZRAM, реальний автосон через swayidle + wlopm та відображення лише фізичних USB-пристроїв на робочому столі.</p>
         </article>
 
         <article class="bento-tile tile-feature span-4">
           <div class="tile-top-row">
             <span class="pillar-num">04</span>
-            <span class="tile-tag">60fps · Smooth</span>
+            <span class="tile-tag">EON Frame · CRT</span>
           </div>
-          <h3 data-i18n="p5_title">Плавність рівня GNOME</h3>
-          <p data-i18n="p5_desc">Плавна поява й масштабування вікон, демпфоване перетягування без ривків у cosmic-comp та 60fps-анімації контрольної панелі й меню програм.</p>
+          <h3 data-i18n="p5_title">Фірмові CRT-анімації вікон</h3>
+          <p data-i18n="p5_desc">Власний Wayland-композитор EON Frame на базі labwc із плавним 60fps CRT-ефектом вмикання/вимикання вікон, гострими гранями та оксамитовими тінями.</p>
         </article>
 
         <article class="bento-tile tile-feature span-4">
@@ -326,7 +353,240 @@
             <span class="tile-tag">GTK4 · Limine</span>
           </div>
           <h3 data-i18n="p4_title">Фірмовий Greeter і інсталятор</h3>
-          <p data-i18n="p4_desc">Стилізований GTK4-екран входу й блокування eon-greeter, іконки Fluent + OneUI4, шрифт Inter, тихий Limine + Plymouth та GTK4-інсталятор.</p>
+          <p data-i18n="p4_desc">GTK4-екран входу й блокування eon-greeter із синхронізацією аватара, іконки Fluent, тихий Limine + Plymouth та інсталятор із 16 мовами й розкладкою ABNT2.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- SECTION 2.3: EON CONNECT x SAILFISH OS BENTO -->
+    <section class="bento-section reveal" id="connect">
+      <div class="section-heading">
+        <span class="kicker" data-i18n="cn_kicker">Екосистема · Sailfish OS</span>
+        <h2 data-i18n="cn_title">EON Connect — міст між EON OS і Sailfish OS</h2>
+        <p class="section-desc" data-i18n="cn_desc">
+          Пряма безшовна інтеграція комп'ютера зі смартфоном на базі Sailfish OS у локальній мережі — сповіщення, дзвінки, буфер обміну та файли без жодних хмар.
+        </p>
+      </div>
+
+      <div class="bento-grid bento-connect">
+        <!-- Left Info Tile -->
+        <article class="bento-tile tile-connect-info span-5">
+          <div class="tile-top-row">
+            <span class="support-badge" data-i18n="cn_badge">LAN · Шифрований міст</span>
+            <span class="tile-tag">Sailfish OS</span>
+          </div>
+
+          <h3 data-i18n="cn_h">ПК і смартфон як єдине ціле</h3>
+
+          <ul class="fp-pillars">
+            <li class="fp-pillar">
+              <span class="fp-pillar-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                  <path d="M10.3 20a2 2 0 0 0 3.4 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                </svg>
+              </span>
+              <div>
+                <strong data-i18n="cn_p1_t">Живі сповіщення в EON Control</strong>
+                <p data-i18n="cn_p1_d">Повідомлення, пропущені виклики та події зі смартфона Sailfish OS миттєво відображаються у шторці сповіщень на робочому столі.</p>
+              </div>
+            </li>
+
+            <li class="fp-pillar">
+              <span class="fp-pillar-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <path d="M6.6 3.8h3.1l1.4 4.1-2.1 1.7a13.5 13.5 0 0 0 5.4 5.4l1.7-2.1 4.1 1.4v3.1a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 4.6 6a2 2 0 0 1 2-2.2Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                </svg>
+              </span>
+              <div>
+                <strong data-i18n="cn_p2_t">Нативний «Телефон» у стилі Sailfish</strong>
+                <p data-i18n="cn_p2_d">Здійснюйте й приймайте дзвінки прямо з ПК через мінімалістичний додаток eon-phone із маршрутизацією звуку.</p>
+              </div>
+            </li>
+
+            <li class="fp-pillar">
+              <span class="fp-pillar-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <path d="M7 7h10v10H7z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                  <path d="M4 13V5a1 1 0 0 1 1-1h8M20 11v8a1 1 0 0 1-1 1h-8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                </svg>
+              </span>
+              <div>
+                <strong data-i18n="cn_p3_t">Буфер обміну, файли та Wi-Fi міст</strong>
+                <p data-i18n="cn_p3_d">Спільний буфер обміну, швидка передача файлів, монтування пам'яті смартфона по SFTP та керування точкою доступу Wi-Fi в один клік.</p>
+              </div>
+            </li>
+          </ul>
+
+          <div class="fp-actions">
+            <a
+              class="btn-primary"
+              href="https://sailfishos.org/"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-i18n="cn_sf_btn"
+            >Офіційний сайт Sailfish OS ↗</a>
+            <a
+              class="btn-ghost"
+              href="https://github.com/Alkansius/EON-Connect"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-i18n="cn_gh_btn"
+            >EON Connect на GitHub ★</a>
+          </div>
+        </article>
+
+        <!-- Right Real Hardware + Phone Showcase Tile -->
+        <article class="bento-tile tile-connect-media span-7">
+          <button
+            type="button"
+            class="zoomable-frame framed-photo connect-hero-photo"
+            data-lightbox-src="assets/showcase/photo-elitebook-connect.jpg"
+            data-lightbox-key="cap_cn_main"
+            aria-label="Zoom HP EliteBook and Sony Xperia XA2 running EON Connect"
+          >
+            <img
+              src="assets/showcase/photo-elitebook-connect.jpg"
+              alt="HP EliteBook running EON OS fastfetch and EON Connect settings next to Sony Xperia XA2 on Sailfish OS"
+              loading="lazy"
+            />
+          </button>
+
+          <div class="connect-sub-grid">
+            <div class="connect-sub-card">
+              <button
+                type="button"
+                class="zoomable-frame connect-sub-frame is-contain"
+                data-lightbox-src="assets/showcase/photo-sailfish-connect.jpg"
+                data-lightbox-key="cap_cn_sf"
+                aria-label="Zoom Sailfish OS native My Computer settings menu"
+              >
+                <img
+                  src="assets/showcase/photo-sailfish-connect.jpg"
+                  alt="Sony Xperia XA2 Sailfish OS system settings with native My Computer EON Connect entry"
+                  loading="lazy"
+                />
+              </button>
+              <span class="connect-sub-cap" data-i18n="cn_sub1">Sailfish OS · Нативний розділ «Мій комп'ютер» у системних налаштуваннях</span>
+            </div>
+
+            <div class="connect-sub-card">
+              <button
+                type="button"
+                class="zoomable-frame connect-sub-frame"
+                data-lightbox-src="assets/showcase/screen-eon-phone.png"
+                data-lightbox-key="cap_cn_phone"
+                aria-label="Zoom EON Phone app in Sailfish OS Silica style"
+              >
+                <img
+                  src="assets/showcase/screen-eon-phone.png"
+                  alt="EON Phone native dialer app styled after Sailfish OS Silica"
+                  loading="lazy"
+                />
+              </button>
+              <span class="connect-sub-cap" data-i18n="cn_sub2">EON Phone · Нативний додаток дзвінків на ПК у естетиці Sailfish Silica</span>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- SECTION 2.4: EON MUSIC SPOTLIGHT BENTO -->
+    <section class="bento-section reveal" id="music">
+      <div class="section-heading">
+        <span class="kicker" data-i18n="mu_kicker">Фірмовий плеєр · Rust + GTK4</span>
+        <h2 data-i18n="mu_title">EON Music — музика на першому плані</h2>
+        <p class="section-desc" data-i18n="mu_desc">
+          Кінематографічний нативний аудіоплеєр, створений спеціально для EON OS: живий розмитий фон виконавця, чиста хвильова навігація та глибока інтеграція з Центром керування.
+        </p>
+      </div>
+
+      <div class="bento-grid bento-music">
+        <!-- Left Big Visual Stage -->
+        <article class="bento-tile tile-music-media span-7">
+          <button
+            type="button"
+            class="zoomable-frame framed-photo music-stage-frame"
+            data-lightbox-src="assets/showcase/screen-eon-music.jpg"
+            data-lightbox-key="cap_mu_main"
+            aria-label="Zoom EON Music full-bleed artist backdrop screenshot"
+          >
+            <img
+              src="assets/showcase/screen-eon-music.jpg"
+              alt="EON Music player with blurred live concert artist backdrop, album art, cyan progress bar, and minimal transport controls"
+              loading="lazy"
+            />
+          </button>
+          <div class="media-card-foot">
+            <span class="media-card-title" data-i18n="mu_media_t">Повноекранний бекдроп виконавця і чистий HUD</span>
+            <span class="media-card-sub" data-i18n="mu_media_s">Ультратонка бірюзова смуга прогресу, квадратна обкладинка альбому й висувний плейлист без перекриття керування</span>
+          </div>
+        </article>
+
+        <!-- Right Info Tile -->
+        <article class="bento-tile tile-music-info span-5">
+          <div class="tile-top-row">
+            <span class="support-badge" data-i18n="mu_badge">EON Music · Open Source</span>
+            <span class="tile-tag">MPRIS2</span>
+          </div>
+
+          <h3 data-i18n="mu_h">Атмосферне прослуховування без візуального шуму</h3>
+
+          <ul class="fp-pillars">
+            <li class="fp-pillar">
+              <span class="fp-pillar-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <path d="M9 18V6l11-2v12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  <circle cx="6.5" cy="18" r="2.5" stroke="currentColor" stroke-width="1.8"/>
+                  <circle cx="17.5" cy="16" r="2.5" stroke="currentColor" stroke-width="1.8"/>
+                </svg>
+              </span>
+              <div>
+                <strong data-i18n="mu_p1_t">Живий розмитий фон виконавця</strong>
+                <p data-i18n="mu_p1_d">Затемнений, м'яко розмитий портрет артиста й чітка обкладинка альбому автоматично формують настрій кожного треку.</p>
+              </div>
+            </li>
+
+            <li class="fp-pillar">
+              <span class="fp-pillar-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" stroke="currentColor" stroke-width="1.8"/>
+                  <path d="M9.5 4.5v15" stroke="currentColor" stroke-width="1.8"/>
+                </svg>
+              </span>
+              <div>
+                <strong data-i18n="mu_p2_t">Висувний плейлист зсуває HUD убік</strong>
+                <p data-i18n="mu_p2_d">Відкритий список пісень плавно зсуває кнопки керування та скролер убік, залишаючи відтворення повністю доступним.</p>
+              </div>
+            </li>
+
+            <li class="fp-pillar">
+              <span class="fp-pillar-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <polygon points="8,6 19,12 8,18" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                </svg>
+              </span>
+              <div>
+                <strong data-i18n="mu_p3_t">Медіа-віджет у шторці EON Control</strong>
+                <p data-i18n="mu_p3_d">Компактний 3-кнопковий віджет із плавним біжучим рядком виконавця й треку працює напряму через MPRIS2.</p>
+              </div>
+            </li>
+          </ul>
+
+          <div class="fp-actions">
+            <a
+              class="btn-primary"
+              href="https://github.com/Alkansius/EON-Music"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-i18n="mu_gh_btn"
+            >EON Music на GitHub ★</a>
+            <a
+              class="btn-ghost"
+              href="#gallery"
+              data-i18n="mu_gal_btn"
+            >Дивитись у галереї ↓</a>
+          </div>
         </article>
       </div>
     </section>
@@ -337,7 +597,7 @@
         <span class="kicker" data-i18n="fp_kicker">Flatpak і безпека</span>
         <h2 data-i18n="fp_title">Застосунки в ізольованій пісочниці</h2>
         <p class="section-desc" data-i18n="fp_desc">
-          Базова система Eon OS лишається чистою та легкою, а щоденні програми встановлюються через Flatpak (Flathub) із жорсткою ізоляцією та контролем дозволів.
+          Базова система EON OS лишається чистою та легкою, а щоденні програми встановлюються через Flatpak (Flathub) із жорсткою ізоляцією та контролем дозволів.
         </p>
       </div>
 
@@ -387,7 +647,7 @@
               </span>
               <div>
                 <strong data-i18n="fp_p3_t">Незалежність від бази Alpine</strong>
-                <p data-i18n="fp_p3_d">Система на musl залишається надлегкою, а тисячі програм із Flathub (зокрема популярні браузери й плеєри) оновлюються окремо.</p>
+                <p data-i18n="fp_p3_d">Система на musl залишається надлегкою, а тисячі програм із Flathub (зокрема популярні браузери й месенджери) працюють у власному рантаймі й оновлюються окремо.</p>
               </div>
             </li>
           </ul>
@@ -414,16 +674,16 @@
         <!-- Right Fluent Icons Showcase Bento Tile -->
         <article class="bento-tile tile-flatpak-apps span-7">
           <div class="tile-top-row">
-            <span class="support-badge support-badge-soft" data-i18n="fp_apps_badge">Fluent Icon Theme · Eon OS</span>
+            <span class="support-badge support-badge-soft" data-i18n="fp_apps_badge">Fluent Icon Theme · EON OS</span>
             <span class="tile-tag" data-i18n="fp_apps_count">10 застосунків</span>
           </div>
 
           <h3 data-i18n="fp_apps_h">Знайомі програми у фірмовому стилі Fluent</h3>
           <p class="fp-apps-desc" data-i18n="fp_apps_p">
-            Браузери, медіаплеєри, галерея та інструменти — усе має єдиний охайний вигляд і працює без втручання в системні пакети.
+            Браузери, EON Music, галерея та інструменти — усе має єдиний охайний вигляд і працює без втручання в системні пакети.
           </p>
 
-          <div class="fp-icon-grid" role="list" aria-label="Featured Flatpak and Eon OS Fluent icons">
+          <div class="fp-icon-grid" role="list" aria-label="Featured Flatpak and EON OS Fluent icons">
             <div class="fp-app-card" role="listitem">
               <span class="fp-app-icon-wrap">
                 <img src="assets/icons/gallery.svg" alt="Gallery Fluent icon" loading="lazy" />
@@ -433,9 +693,9 @@
 
             <div class="fp-app-card" role="listitem">
               <span class="fp-app-icon-wrap">
-                <img src="assets/icons/music.svg" alt="Music Player Fluent icon" loading="lazy" />
+                <img src="assets/icons/music.svg" alt="EON Music Fluent icon" loading="lazy" />
               </span>
-              <span class="fp-app-name" data-i18n="fp_app_music">Музичний плеєр</span>
+              <span class="fp-app-name" data-i18n="fp_app_music">EON Music</span>
             </div>
 
             <div class="fp-app-card" role="listitem">
@@ -489,14 +749,14 @@
 
             <div class="fp-app-card" role="listitem">
               <span class="fp-app-icon-wrap">
-                <img src="assets/icons/terminal.svg" alt="Terminal Fluent icon" loading="lazy" />
+                <img src="assets/icons/terminal.svg" alt="Ptyxis Terminal Fluent icon" loading="lazy" />
               </span>
               <span class="fp-app-name" data-i18n="fp_app_terminal">Термінал</span>
             </div>
           </div>
 
           <p class="fp-foot-note" data-i18n="fp_foot_note">
-            Встановлення в один клік із вбудованої Крамниці застосунків або командою <code>flatpak install</code>.
+            Встановлення в один клік із вбудованого Магазину програм або командою flatpak install.
           </p>
         </article>
       </div>
@@ -508,7 +768,7 @@
         <span class="kicker" data-i18n="gal_kicker">Галерея і техніка</span>
         <h2 data-i18n="gal_title">Усе продумано для щоденної роботи</h2>
         <p class="section-desc" data-i18n="gal_desc">
-          Гортай реальні скріншоти й мокапи або перемикай вкладки, щоб переглянути точний стек компонентів, команди збірки ISO та Live USB доступ.
+          Гортай реальні скріншоти, мокапи й живі фото EON Shell або перемикай вкладки, щоб переглянути точний стек компонентів, команди збірки ISO та доступ до Live USB.
         </p>
       </div>
 
@@ -518,8 +778,8 @@
           <div class="gallery-toolbar">
             <div class="gallery-filters" role="group" aria-label="Gallery category filter">
               <button type="button" class="gal-filter-btn active" data-gal-filter="all" data-i18n="gal_f_all">Усі (10)</button>
-              <button type="button" class="gal-filter-btn" data-gal-filter="mockup" data-i18n="gal_f_mockups">Мокапи (3)</button>
-              <button type="button" class="gal-filter-btn" data-gal-filter="screen" data-i18n="gal_f_screens">Скріншоти (7)</button>
+              <button type="button" class="gal-filter-btn" data-gal-filter="mockup" data-i18n="gal_f_mockups">Мокапи і фото (5)</button>
+              <button type="button" class="gal-filter-btn" data-gal-filter="screen" data-i18n="gal_f_screens">Скріншоти (5)</button>
             </div>
             <span class="gallery-counter" id="galleryCounter">1 / 10</span>
           </div>
@@ -533,8 +793,8 @@
             >
               <img
                 id="galleryMainImg"
-                src="assets/showcase/mockup-office-hub.jpg"
-                alt="Eon OS Control Center hub on laptop workstation"
+                src="assets/showcase/mockup-eon-control.jpg"
+                alt="EON OS EON Shell Control Center on workstation laptop mockup"
               />
             </button>
             <button type="button" class="gallery-nav gallery-prev" id="galleryPrev" aria-label="Previous image">‹</button>
@@ -542,7 +802,7 @@
           </div>
 
           <p class="media-caption" id="galleryCaption" data-i18n="gal_cap_1">
-            Мокап · Eon OS на робочому ноутбуці з розкритим центром керування eon-applet-hub та кільцем телеметрії.
+            Мокап · EON OS на ноутбуці з розкритою панеллю EON Control (матове скло Sailfish Ambience) та живими сповіщеннями Sony Xperia XA2.
           </p>
 
           <div class="gallery-thumbs" id="galleryThumbs" role="listbox" aria-label="Gallery thumbnails"></div>
@@ -566,23 +826,23 @@
                 </div>
                 <div class="spec-row">
                   <span class="spec-k" data-i18n="s_kern_k">Ядро Linux</span>
-                  <span class="spec-v">Linux 7.3 · x86_64 · VA-API · Vulkan</span>
+                  <span class="spec-v">Linux 7.3 LTS · x86_64 · VA-API · Vulkan</span>
                 </div>
                 <div class="spec-row">
-                  <span class="spec-k" data-i18n="s_de_k">Середовище та вхід</span>
-                  <span class="spec-v" data-i18n="s_de_v">Eon COSMIC (Wayland) · eon-greeter</span>
+                  <span class="spec-k" data-i18n="s_de_k">Оболонка та композитор</span>
+                  <span class="spec-v" data-i18n="s_de_v">EON Shell (Rust + GTK4) · EON Frame</span>
                 </div>
                 <div class="spec-row">
-                  <span class="spec-k" data-i18n="s_applets_k">Панельні віджети</span>
-                  <span class="spec-v">eon-applet-hub · eon-applet-drawer (Rust)</span>
+                  <span class="spec-k" data-i18n="s_applets_k">Екосистема</span>
+                  <span class="spec-v">EON Connect (Sailfish OS) · EON Music · EON Phone</span>
                 </div>
                 <div class="spec-row">
                   <span class="spec-k" data-i18n="s_power_k">Живлення і диски</span>
-                  <span class="spec-v">upower · power-profiles-daemon · udisks2</span>
+                  <span class="spec-v">upower · swayidle · wlopm · udisks2 (USB)</span>
                 </div>
                 <div class="spec-row">
                   <span class="spec-k" data-i18n="s_ram_k">Пам'ять (RAM)</span>
-                  <span class="spec-v" data-i18n="s_ram_v">від 4 ГБ RAM (8+ ГБ рекомендовано)</span>
+                  <span class="spec-v" data-i18n="s_ram_v">від 2 ГБ RAM (4 ГБ для комфортної роботи)</span>
                 </div>
                 <div class="spec-row">
                   <span class="spec-k" data-i18n="s_boot_k">Завантажувач і OTA</span>
@@ -595,21 +855,21 @@
             <div class="tab-pane" data-pane="build" hidden>
               <div class="code-card">
                 <div class="code-top">
-                  <span data-i18n="build_cmd1_lbl">Клонування і збірка Live ISO</span>
+                  <span data-i18n="build_cmd1_lbl">Клонування і збірка Live ISO (EON OS-Edge)</span>
                   <button type="button" class="copy-btn" data-copy-target="cmdBuild" data-i18n="copy_btn">Копіювати</button>
                 </div>
                 <pre id="cmdBuild"><code>git clone https://github.com/Alkansius/EONos.git
 cd EONos
-sudo ./scripts/build.sh --edition=cosmic --clean</code></pre>
+sudo ./scripts/build.sh --edition=eon-de --clean</code></pre>
               </div>
               <div class="code-card">
                 <div class="code-top">
                   <span data-i18n="build_cmd2_lbl">Швидкий тест образу в QEMU (UEFI + KVM)</span>
                   <button type="button" class="copy-btn" data-copy-target="cmdQemu" data-i18n="copy_btn">Копіювати</button>
                 </div>
-                <pre id="cmdQemu"><code>qemu-system-x86_64 -enable-kvm -m 4096 -smp 4 \
+                <pre id="cmdQemu"><code>qemu-system-x86_64 -enable-kvm -m 2048 -smp 4 \
   -bios /usr/share/ovmf/OVMF.fd -vga virtio \
-  -display gtk,gl=on -cdrom out/eon-os.iso -boot d</code></pre>
+  -display gtk,gl=on -cdrom "out/EON OS-Edge.iso" -boot d</code></pre>
               </div>
             </div>
 
@@ -625,7 +885,7 @@ sudo ./scripts/build.sh --edition=cosmic --clean</code></pre>
                   <code class="cred-pill">root / eon</code>
                 </div>
                 <p class="live-note" data-i18n="live_note">
-                  При встановленні на диск через нативний GTK4/Libadwaita-інсталятор створюється повноцінний ізольований обліковий запис користувача, налаштовується часовий пояс, розкладка клавіатури (EN + UA) та завантажувач Limine.
+                  При встановленні на диск через нативний GTK4/Libadwaita-інсталятор створюється ізольований обліковий запис, налаштовується часовий пояс, одна з 16 системних мов (включно з розкладкою PT-BR ABNT2) та завантажувач Limine.
                 </p>
               </div>
             </div>
@@ -640,27 +900,27 @@ sudo ./scripts/build.sh --edition=cosmic --clean</code></pre>
         <span class="kicker" data-i18n="dev_kicker">Пристрої та дорожня карта</span>
         <h2 data-i18n="dev_title">Від ноутбуків сьогодні до єдиної екосистеми завтра</h2>
         <p class="section-desc" data-i18n="dev_desc">
-          Сьогодні Eon OS працює на x86_64 ПК і ноутбуках (AMD та Intel), а адаптивна концепція Eon-Shell проєктується з прицілом на планшети та мобільні пристрої.
+          Сьогодні EON OS-Edge працює на x86_64 ПК і ноутбуках (AMD та Intel) у тісній зв'язці з Sailfish OS, а адаптивна архітектура EON Shell проєктується з прицілом на планшети й мобільні пристрої.
         </p>
       </div>
 
       <div class="bento-grid bento-devices">
         <!-- Roadmap Bento Tiles -->
         <article class="bento-tile tile-roadmap is-current span-4">
-          <div class="rm-tag" data-i18n="rm1_tag">Етап 1 · Попередня версія (у розробці)</div>
-          <h3 data-i18n="rm1_title">Eon OS (Eon COSMIC)</h3>
-          <p data-i18n="rm1_desc">Стабільна x86_64-база на Alpine 3.25, musl, OpenRC, Limine, Flatpak, eon-greeter і кастомні панельні віджети на Rust.</p>
+          <div class="rm-tag" data-i18n="rm1_tag">Етап 1 · Актуальний реліз (v_2.0)</div>
+          <h3 data-i18n="rm1_title">EON OS-Edge (EON Shell)</h3>
+          <p data-i18n="rm1_desc">Повний перехід на власну оболонку EON Shell (Rust + GTK4 + EON Frame), інтеграція EON Connect (Sailfish OS), EON Music, EON Phone та OTA-оновлення eon-update.</p>
         </article>
 
         <article class="bento-tile tile-roadmap span-4">
-          <div class="rm-tag" data-i18n="rm2_tag">Етап 2 · Найближче оновлення</div>
-          <h3 data-i18n="rm2_title">Оптимізація та периферія</h3>
-          <p data-i18n="rm2_desc">Тонкий тюнінг під енергоефективні процесори Intel/AMD, автоматичні профілі живлення (power-profiles-daemon) і розширена підтримка периферії.</p>
+          <div class="rm-tag" data-i18n="rm2_tag">Етап 2 · Найближчі оновлення</div>
+          <h3 data-i18n="rm2_title">Розширення EON Connect і застосунків</h3>
+          <p data-i18n="rm2_desc">Клієнт EON Connect для Android поруч із Sailfish OS, нові нативні програми у стилі EON Obsidian та ще глибша оптимізація енергоефективності.</p>
         </article>
 
         <article class="bento-tile tile-roadmap span-4">
           <div class="rm-tag" data-i18n="rm3_tag">Етап 3 · Наступне покоління</div>
-          <h3 data-i18n="rm3_title">Мультидевайс Eon-Shell на Rust</h3>
+          <h3 data-i18n="rm3_title">Мультидевайс EON Shell</h3>
           <p data-i18n="rm3_desc">Єдина адаптивна Wayland-оболонка на Rust, що плавно масштабується між ноутбуками, планшетами та смартфонами з мінімальним споживанням ресурсів.</p>
         </article>
 
@@ -674,7 +934,7 @@ sudo ./scripts/build.sh --edition=cosmic --clean</code></pre>
               data-lightbox-key="cap_phone_front"
               aria-label="Zoom front phone shell preview"
             >
-              <img src="assets/figma/device-phone-front.png" alt="Eon Shell adaptive mobile dock concept front view" />
+              <img src="assets/figma/device-phone-front.png" alt="EON Shell adaptive mobile dock concept front view" loading="lazy" />
             </button>
             <button
               type="button"
@@ -683,10 +943,10 @@ sudo ./scripts/build.sh --edition=cosmic --clean</code></pre>
               data-lightbox-key="cap_phone_iso"
               aria-label="Zoom isometric phone launcher preview"
             >
-              <img src="assets/figma/device-phone-iso.png" alt="Eon Shell mobile app drawer concept isometric view" />
+              <img src="assets/figma/device-phone-iso.png" alt="EON Shell mobile app drawer concept isometric view" loading="lazy" />
             </button>
           </div>
-          <span class="device-label" data-i18n="dev_lbl_phone">Мобільний концепт Eon-Shell</span>
+          <span class="device-label" data-i18n="dev_lbl_phone">Мобільний концепт EON Shell</span>
         </article>
 
         <article class="bento-tile tile-device span-4">
@@ -697,7 +957,7 @@ sudo ./scripts/build.sh --edition=cosmic --clean</code></pre>
             data-lightbox-key="cap_ipad"
             aria-label="Zoom tablet interface preview"
           >
-            <img src="assets/figma/device-ipad.png" alt="Eon Shell running in tablet form factor concept" />
+            <img src="assets/figma/device-ipad.png" alt="EON Shell running in tablet form factor concept" loading="lazy" />
           </button>
           <span class="device-label" data-i18n="dev_lbl_tablet">Планшетний форм-фактор</span>
         </article>
@@ -710,7 +970,7 @@ sudo ./scripts/build.sh --edition=cosmic --clean</code></pre>
             data-lightbox-key="cap_bike"
             aria-label="Zoom mobile companion preview"
           >
-            <img src="assets/figma/device-bike-phone.png" alt="Eon Shell adaptive smartphone preview in real world" />
+            <img src="assets/figma/device-bike-phone.png" alt="EON Shell adaptive smartphone preview in real world" loading="lazy" />
           </button>
           <span class="device-label" data-i18n="dev_lbl_companion">Єдина екосистема в дорозі</span>
         </article>
@@ -721,9 +981,9 @@ sudo ./scripts/build.sh --edition=cosmic --clean</code></pre>
     <section class="bento-section reveal" id="support">
       <div class="section-heading">
         <span class="kicker" data-i18n="sup_kicker">Підтримка та зв'язок</span>
-        <h2 data-i18n="sup_title">Підтримати проєкт Eon OS</h2>
+        <h2 data-i18n="sup_title">Підтримати проєкт EON OS</h2>
         <p class="section-desc" data-i18n="sup_desc">
-          Eon OS створюється незалежно й відкрито. Будь-яка підтримка допомагає розвивати систему швидше, тестувати нове залізо та випускати регулярні оновлення.
+          EON OS створюється незалежно й відкрито. Будь-яка підтримка допомагає розвивати систему швидше, тестувати нове залізо та випускати регулярні оновлення.
         </p>
       </div>
 
@@ -790,7 +1050,7 @@ sudo ./scripts/build.sh --edition=cosmic --clean</code></pre>
 
           <h3 data-i18n="sup_contact_h">Зв’язатися зі мною</h3>
           <p class="support-text" data-i18n="sup_contact_p">
-            Є ідеї, пропозиції щодо співпраці, баги або питання по збірці Eon OS? Пиши напряму на пошту або в Telegram.
+            Є ідеї, пропозиції щодо співпраці, баги або питання по збірці EON OS? Пиши напряму на пошту або в Telegram.
           </p>
 
           <div class="contact-list">
@@ -828,7 +1088,7 @@ sudo ./scripts/build.sh --edition=cosmic --clean</code></pre>
                   </svg>
                 </span>
                 <span class="contact-info">
-                  <span class="contact-k" data-i18n="sup_tg_support">Telegram · Підтримка Eon OS</span>
+                  <span class="contact-k" data-i18n="sup_tg_support">Telegram · Підтримка EON OS</span>
                   <span class="contact-v">@EONOSsupport</span>
                 </span>
               </a>
@@ -852,7 +1112,7 @@ sudo ./scripts/build.sh --edition=cosmic --clean</code></pre>
           <div class="community-banner">
             <div class="community-copy">
               <span class="kicker" data-i18n="cm_kicker">Відкрита спільнота</span>
-              <h2 data-i18n="cm_title">Приєднатися до розвитку Eon OS</h2>
+              <h2 data-i18n="cm_title">Приєднатися до розвитку EON OS</h2>
               <p class="section-desc" data-i18n="cm_desc">
                 Проєкт відкритий та активно розвивається. Підтримай репозиторій зіркою на GitHub, протестуй Live ISO на своєму залізі або поділись ідеями в Issues і Discussions.
               </p>
@@ -865,7 +1125,7 @@ sudo ./scripts/build.sh --edition=cosmic --clean</code></pre>
                 target="_blank"
                 rel="noopener noreferrer"
                 data-i18n="cta_get"
-              >Get Eon OS</a>
+              >Get EON OS</a>
               <a
                 class="btn-ghost"
                 href="https://github.com/Alkansius/EONos"
@@ -898,19 +1158,19 @@ sudo ./scripts/build.sh --edition=cosmic --clean</code></pre>
 
           <div class="footer-columns">
             <div class="footer-col">
-              <h4 data-i18n="fc_os">Eon OS</h4>
+              <h4 data-i18n="fc_os">EON OS</h4>
               <a href="#top" data-i18n="fl_home">Головна</a>
               <a href="#about" data-i18n="nav_about">Про систему</a>
+              <a href="#connect" data-i18n="nav_connect">EON Connect</a>
+              <a href="#music" data-i18n="nav_music">EON Music</a>
               <a href="#gallery" data-i18n="nav_gallery">Галерея і стек</a>
-              <a href="#devices" data-i18n="nav_devices">Пристрої і Roadmap</a>
-              <a href="#support" data-i18n="nav_support">Підтримати</a>
             </div>
             <div class="footer-col">
-              <h4 data-i18n="fc_arch">Архітектура</h4>
-              <a href="#gallery" data-tab-link="specs" data-i18n="fl_stack">Alpine 3.25 + OpenRC</a>
-              <a href="#about" data-i18n="fl_applets">Rust Applets (libcosmic)</a>
+              <h4 data-i18n="fc_arch">Екосистема</h4>
+              <a href="https://github.com/Alkansius/Eon-Shell" target="_blank" rel="noopener noreferrer">EON Shell (GitHub)</a>
+              <a href="https://github.com/Alkansius/EON-Connect" target="_blank" rel="noopener noreferrer">EON Connect (Sailfish OS)</a>
+              <a href="https://github.com/Alkansius/EON-Music" target="_blank" rel="noopener noreferrer">EON Music (GitHub)</a>
               <a href="#gallery" data-tab-link="build" data-i18n="fl_build">Скрипти збірки</a>
-              <a href="#gallery" data-tab-link="live" data-i18n="fl_installer">GTK4 Інсталятор</a>
             </div>
             <div class="footer-col">
               <h4 data-i18n="fc_comm">Спільнота</h4>
@@ -921,10 +1181,10 @@ sudo ./scripts/build.sh --edition=cosmic --clean</code></pre>
             </div>
             <div class="footer-col">
               <h4 data-i18n="fc_links">Корисне</h4>
-              <a href="https://send.monobank.ua/jar/4GLpnAq75D" target="_blank" rel="noopener noreferrer" data-i18n="fl_mono">Монобанка (Донат)</a>
-              <a href="mailto:alkansius@gmail.com">alkansius@gmail.com</a>
+              <a href="https://sailfishos.org/" target="_blank" rel="noopener noreferrer">Sailfish OS ↗</a>
               <a href="https://alpinelinux.org/" target="_blank" rel="noopener noreferrer">Alpine Linux</a>
               <a href="https://limine-bootloader.org/" target="_blank" rel="noopener noreferrer">Limine Bootloader</a>
+              <a href="https://send.monobank.ua/jar/4GLpnAq75D" target="_blank" rel="noopener noreferrer" data-i18n="fl_mono">Монобанка (Донат)</a>
             </div>
           </div>
 
@@ -934,8 +1194,8 @@ sudo ./scripts/build.sh --edition=cosmic --clean</code></pre>
                 <img src="assets/figma/logo-tile.png" alt="" />
               </span>
               <div>
-                <div class="footer-copy" data-i18n="footer_copy">© 2026 Eon OS · Створено з любов'ю до мінімалізму та Open Source</div>
-                <div class="footer-sub" data-i18n="footer_sub">Alpine Linux 3.25 · Linux 7.3 · Eon COSMIC · Ліцензія MIT</div>
+                <div class="footer-copy" data-i18n="footer_copy">© 2026 EON OS · Створено з любов'ю до мінімалізму та Open Source</div>
+                <div class="footer-sub" data-i18n="footer_sub">Alpine Linux 3.25 · Linux 7.3 · EON Shell · Ліцензія MIT</div>
               </div>
             </div>
             <div class="footer-controls">
@@ -954,9 +1214,32 @@ sudo ./scripts/build.sh --edition=cosmic --clean</code></pre>
                   <path d="M20.2 14.6A8.5 8.5 0 0 1 9.4 3.8a8.5 8.5 0 1 0 10.8 10.8Z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
                 </svg>
               </button>
-              <div class="lang-switch" role="group" aria-label="Footer language switch">
-                <button type="button" class="lang-btn active" data-lang="uk">UA</button>
-                <button type="button" class="lang-btn" data-lang="en">EN</button>
+              <div class="lang-select-wrap" title="System languages (16)">
+                <svg class="lang-globe-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8"/>
+                  <path d="M3.6 9h16.8M3.6 15h16.8M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18" stroke="currentColor" stroke-width="1.6"/>
+                </svg>
+                <select class="lang-select" id="footerLangSelect" aria-label="Select website language">
+                  <option value="uk">UA · Українська</option>
+                  <option value="en">EN · English</option>
+                  <option value="pt_BR">BR · Português</option>
+                  <option value="pl">PL · Polski</option>
+                  <option value="cs">CS · Čeština</option>
+                  <option value="de">DE · Deutsch</option>
+                  <option value="fr">FR · Français</option>
+                  <option value="nl">NL · Nederlands</option>
+                  <option value="nb">NB · Norsk</option>
+                  <option value="sv">SV · Svenska</option>
+                  <option value="fi">FI · Suomi</option>
+                  <option value="ro">RO · Română</option>
+                  <option value="hu">HU · Magyar</option>
+                  <option value="ka">KA · ქართული</option>
+                  <option value="hy">HY · Հայերեն</option>
+                  <option value="kk">KK · Қазақша</option>
+                </select>
+                <svg class="lang-chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="m7 10 5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
               </div>
             </div>
           </div>
@@ -977,6 +1260,7 @@ sudo ./scripts/build.sh --edition=cosmic --clean</code></pre>
     </div>
   </div>
 
+  <script src="i18n.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
