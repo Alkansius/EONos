@@ -2547,3 +2547,33 @@ html[data-theme="light"] .tile-credit-hero {
     var(--tile-bg);
   border-color: rgba(13, 141, 153, 0.36);
 }
+
+.tile-tag-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #b7eef0;
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(62, 195, 228, 0.28);
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease;
+}
+
+.tile-tag-link:hover {
+  background: rgba(55, 199, 201, 0.2);
+  border-color: rgba(62, 195, 228, 0.65);
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+html[data-theme="light"] .tile-tag-link {
+  color: #086d78;
+  background: rgba(13, 141, 153, 0.09);
+  border-color: rgba(13, 141, 153, 0.3);
+}
+
+html[data-theme="light"] .tile-tag-link:hover {
+  background: #0d8d99;
+  border-color: #0d8d99;
+  color: #ffffff;
+}
