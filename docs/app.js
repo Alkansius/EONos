@@ -47,7 +47,7 @@
   } else {
     let saved = null;
     try {
-      saved = normalizeLang(localStorage.getItem("eon-site-lang"));
+      saved = normalizeLang(localStorage.getItem("eon-site-lang-v2"));
     } catch {
       // Ignore storage access errors.
     }
@@ -226,7 +226,7 @@
     });
 
     try {
-      localStorage.setItem("eon-site-lang", resolved);
+      localStorage.setItem("eon-site-lang-v2", resolved);
     } catch {
       // Ignore storage errors.
     }

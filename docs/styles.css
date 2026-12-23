@@ -2254,13 +2254,15 @@ html[data-theme="light"] .footer-col a:hover {
 .lang-select {
   appearance: none;
   -webkit-appearance: none;
+  -moz-appearance: none;
   background: transparent;
+  background-image: none;
   border: none;
   color: inherit;
   font-family: inherit;
   font-size: 12.5px;
   font-weight: 600;
-  padding: 4px 20px 4px 0;
+  padding: 4px 2px 4px 0;
   cursor: pointer;
   outline: none;
   max-width: 118px;
@@ -2275,12 +2277,7 @@ html[data-theme="light"] .footer-col a:hover {
 }
 
 .lang-chevron {
-  position: absolute;
-  right: 9px;
-  width: 12px;
-  height: 12px;
-  color: var(--text-dim);
-  pointer-events: none;
+  display: none;
 }
 
 /* Section: EON Connect x Sailfish OS */
