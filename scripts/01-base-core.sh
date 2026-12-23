@@ -829,6 +829,18 @@ add_rc_service elogind default
 add_rc_service polkit default
 add_rc_service networkmanager default
 add_rc_service bluetooth default
+if [ -d "${ROOTFS}/etc/bluetooth" ]; then
+    cat > "${ROOTFS}/etc/bluetooth/main.conf" <<'EOF'
+[General]
+FastConnectable = true
+JustWorksRepairing = always
+ControllerMode = dual
+
+[Policy]
+AutoEnable = true
+EOF
+    chmod 0644 "${ROOTFS}/etc/bluetooth/main.conf"
+fi
 add_rc_service plymouth-quit default
 if [ -x "${ROOTFS}/etc/init.d/chronyd" ]; then
     add_rc_service chronyd default

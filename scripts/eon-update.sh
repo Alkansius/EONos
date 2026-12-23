@@ -1073,6 +1073,18 @@ sync_eon_shell_files_from_repo() {
     }
     [ -f "${src}/config/wireplumber/wireplumber.conf.d/51-eon-bluetooth-hfp.conf" ] && \
         install -m 0644 "${src}/config/wireplumber/wireplumber.conf.d/51-eon-bluetooth-hfp.conf" /etc/wireplumber/wireplumber.conf.d/51-eon-bluetooth-hfp.conf
+    if [ -d /etc/bluetooth ]; then
+        cat > /etc/bluetooth/main.conf <<'EOF'
+[General]
+FastConnectable = true
+JustWorksRepairing = always
+ControllerMode = dual
+
+[Policy]
+AutoEnable = true
+EOF
+        chmod 0644 /etc/bluetooth/main.conf
+    fi
 
     # Sync /etc/skel defaults and safe system styles to user profiles (preserving user accent, wallpaper, dock pins).
     for cfg_root in /etc/skel/.config /home/*/.config; do
