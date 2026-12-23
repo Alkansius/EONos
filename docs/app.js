@@ -40,7 +40,7 @@
     return Object.assign({}, TRANSLATIONS.en || {}, TRANSLATIONS[lang] || {});
   }
 
-  let currentLang = "uk";
+  let currentLang = "en";
   const urlLang = readUrlLang();
   if (urlLang) {
     currentLang = urlLang;
@@ -53,12 +53,9 @@
     }
     if (saved) {
       currentLang = saved;
-    } else if (navigator.language) {
-      const browserLang = normalizeLang(navigator.language);
-      if (browserLang) currentLang = browserLang;
     }
   }
-  if (!TRANSLATIONS[currentLang]) currentLang = SUPPORTED_LANGS[0] || "uk";
+  if (!TRANSLATIONS[currentLang]) currentLang = "en";
 
   let currentTheme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
   let latestReleaseTag = null;
@@ -187,7 +184,7 @@
   ].filter(Boolean);
 
   function applyLanguage(lang) {
-    const resolved = normalizeLang(lang) || "uk";
+    const resolved = normalizeLang(lang) || "en";
     currentLang = resolved;
     document.documentElement.lang = resolved.replace("_", "-");
     const dict = getDict(resolved);
