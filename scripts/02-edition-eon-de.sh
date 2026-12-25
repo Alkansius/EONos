@@ -52,9 +52,10 @@ for old_pkg in \
     fi
 done
 
-# Note: `labwc` pulls in exact wlroots0.20 / libsfdo / xwayland runtime libs for our patched eon-frame.
+# Pin `labwc` to 0.20.3 (matching patched EON Frame commit 873a614 / wlroots0.20)
+# so future `apk upgrade` runs never pull an incompatible compositor ABI.
 chroot_exec apk add --no-cache \
-    labwc \
+    'labwc~0.20.3' \
     xwayland \
     greetd \
     cage \

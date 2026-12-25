@@ -1363,6 +1363,11 @@ run_eon_shell_update() {
 
     # 6. Alpine Linux apk system package upgrade + initramfs rebuild on kernel upgrade
     if [ "$SKIP_APK" -eq 0 ] && command -v apk >/dev/null 2>&1; then
+        # Keep `labwc` pinned to 0.20.3 (matching patched EON Frame commit 873a614 / wlroots0.20)
+        # so future upgrades never break ABI or drop incompatible libraries.
+        if [ -f /etc/apk/world ] && grep -qx 'labwc' /etc/apk/world; then
+            sed -i 's/^labwc$/labwc~0.20.3/' /etc/apk/world
+        fi
         kmods_before="$(ls -1 /lib/modules 2>/dev/null | sort | tr '\n' ' ' || true)"
         log "Checking Alpine apk updates..."
         if apk update >/dev/null 2>&1; then
@@ -1370,6 +1375,10 @@ run_eon_shell_update() {
             if printf '%s\n' "$apk_sim" | grep -qE 'Upgrading|Installing|Replacing'; then
                 log "Upgrading Alpine system packages..."
                 apk upgrade --available
+                # Ensure stock apk `labwc` package never overwrites our patched `eon-frame` symlink.
+                if [ -x /usr/bin/eon-frame ]; then
+                    ln -sfn eon-frame /usr/bin/labwc
+                fi
                 UPDATED_ITEMS="${UPDATED_ITEMS} apk-packages"
                 kmods_after="$(ls -1 /lib/modules 2>/dev/null | sort | tr '\n' ' ' || true)"
                 if [ "$kmods_before" != "$kmods_after" ] && [ -x /usr/share/mkinitfs/initramfs-eon-disk ]; then
@@ -1387,6 +1396,9 @@ run_eon_shell_update() {
             else
                 log "Alpine packages are up to date."
             fi
+        fi
+        if [ -x /usr/bin/eon-frame ]; then
+            ln -sfn eon-frame /usr/bin/labwc
         fi
     fi
 
