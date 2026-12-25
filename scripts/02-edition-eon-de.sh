@@ -92,7 +92,7 @@ chroot_exec apk add --no-cache \
     ca-certificates \
     nautilus \
     ptyxis \
-    firefox \
+    chromium \
     gnome-text-editor \
     gnome-calendar \
     gnome-clocks \
@@ -201,15 +201,13 @@ if [ -x "${EON_DE_DIR}/build/bin/eon-music" ] && [ -f "${EON_DE_DIR}/build/share
         "${ROOTFS}/usr/share/amberol/amberol.gresource"
 fi
 
-# Install EON-DE Firefox defaults (Wayland, VA-API hardware decode, EON Frame SSD, Obsidian dark, no clutter)
-if [ -d "${ROOTFS}/usr/lib/firefox" ]; then
-    mkdir -p \
-        "${ROOTFS}/usr/lib/firefox/distribution" \
-        "${ROOTFS}/usr/lib/firefox/browser/defaults/preferences"
-    install -m 0644 "${EON_DE_DIR}/config/firefox/policies.json" \
-        "${ROOTFS}/usr/lib/firefox/distribution/policies.json"
-    install -m 0644 "${EON_DE_DIR}/config/firefox/eon-de.js" \
-        "${ROOTFS}/usr/lib/firefox/browser/defaults/preferences/eon-de.js"
+# Install EON-DE Chromium defaults (Native Wayland, VA-API hardware decode, PipeWire, EON Frame SSD, no clutter)
+if [ -d "${ROOTFS}/etc/chromium" ] || command -v chromium >/dev/null 2>&1 || [ -x "${ROOTFS}/usr/bin/chromium" ]; then
+    mkdir -p "${ROOTFS}/etc/chromium/policies/managed"
+    install -m 0644 "${EON_DE_DIR}/config/chromium/chromium.conf" \
+        "${ROOTFS}/etc/chromium/chromium.conf"
+    install -m 0644 "${EON_DE_DIR}/config/chromium/policies.json" \
+        "${ROOTFS}/etc/chromium/policies/managed/eon-de.json"
 fi
 
 # EON-Dark labwc theme (16px slim top bar, floating corner buttons, split-screen glows)

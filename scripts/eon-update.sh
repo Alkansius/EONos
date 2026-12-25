@@ -1062,10 +1062,14 @@ sync_eon_shell_files_from_repo() {
     [ -f "${src}/greeter/eon-greeter" ] && install -m 0755 "${src}/greeter/eon-greeter" /usr/libexec/eon-greeter
     [ -f "${src}/greeter/style.css" ] && install -m 0644 "${src}/greeter/style.css" /usr/share/eon-greeter/style.css
 
-    if [ -d /usr/lib/firefox ] && [ -d "${src}/config/firefox" ]; then
-        mkdir -p /usr/lib/firefox/distribution /usr/lib/firefox/browser/defaults/preferences
-        [ -f "${src}/config/firefox/policies.json" ] && install -m 0644 "${src}/config/firefox/policies.json" /usr/lib/firefox/distribution/policies.json
-        [ -f "${src}/config/firefox/eon-de.js" ] && install -m 0644 "${src}/config/firefox/eon-de.js" /usr/lib/firefox/browser/defaults/preferences/eon-de.js
+    if [ -d "${src}/config/chromium" ]; then
+        mkdir -p /etc/chromium/policies/managed
+        [ -f "${src}/config/chromium/chromium.conf" ] && install -m 0644 "${src}/config/chromium/chromium.conf" /etc/chromium/chromium.conf
+        [ -f "${src}/config/chromium/policies.json" ] && install -m 0644 "${src}/config/chromium/policies.json" /etc/chromium/policies/managed/eon-de.json
+    fi
+    # Migrate existing EON Shell installations from Firefox to Chromium cleanly.
+    if command -v apk >/dev/null 2>&1 && apk info -e firefox >/dev/null 2>&1 && ! apk info -e chromium >/dev/null 2>&1; then
+        apk add --no-cache chromium >/dev/null 2>&1 && apk del firefox >/dev/null 2>&1 || true
     fi
     [ -f "${src}/config/xdg-desktop-portal/portals.conf" ] && {
         install -m 0644 "${src}/config/xdg-desktop-portal/portals.conf" /usr/share/xdg-desktop-portal/eon-de-portals.conf
@@ -1099,9 +1103,17 @@ EOF
         if [ "$cfg_root" = "/etc/skel/.config" ]; then
             [ -f "${src}/config/gtk-4.0/accent.css" ] && install -m 0644 "${src}/config/gtk-4.0/accent.css" "${cfg_root}/gtk-4.0/accent.css"
             [ -f "${src}/config/eon-de/dock-pins.conf" ] && install -m 0644 "${src}/config/eon-de/dock-pins.conf" "${cfg_root}/eon-de/dock-pins.conf"
+            [ -f "${src}/config/mimeapps.list" ] && install -m 0644 "${src}/config/mimeapps.list" "${cfg_root}/mimeapps.list"
         else
             u="$(basename "$(dirname "$cfg_root")")"
-            chown -R "${u}:${u}" "${cfg_root}/labwc" "${cfg_root}/gtk-3.0" "${cfg_root}/gtk-4.0" "${cfg_root}/xdg-desktop-portal" 2>/dev/null || true
+            if [ -f "${cfg_root}/eon-de/dock-pins.conf" ]; then
+                sed -i 's/^firefox\.desktop$/chromium.desktop/' "${cfg_root}/eon-de/dock-pins.conf" 2>/dev/null || true
+            fi
+            if [ -f "${cfg_root}/mimeapps.list" ]; then
+                sed -i 's/=firefox\.desktop$/=chromium.desktop/' "${cfg_root}/mimeapps.list" 2>/dev/null || true
+            fi
+            chown -R "${u}:${u}" "${cfg_root}/labwc" "${cfg_root}/gtk-3.0" "${cfg_root}/gtk-4.0" "${cfg_root}/xdg-desktop-portal" "${cfg_root}/eon-de" 2>/dev/null || true
+            [ -f "${cfg_root}/mimeapps.list" ] && chown "${u}:${u}" "${cfg_root}/mimeapps.list" 2>/dev/null || true
         fi
     done
 
