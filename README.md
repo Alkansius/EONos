@@ -3,7 +3,7 @@
 Upcoming, modular Linux operating system in active development, built on **Alpine Linux 3.25** (`musl`), **Linux kernel 7.3**, **OpenRC**, **Limine**, **Plymouth**, and **Eon COSMIC** with custom Rust panel applets.
 
 - **Website:** <https://alkansius.github.io/EONos/>
-- **System Requirements:** 4 GB RAM minimum (8+ GB recommended), x86_64 CPU (Intel/AMD GPU VA-API + Vulkan supported)
+- **System Requirements:** 2GB RAM minimum (4+ GB recommended), x86_64 CPU (Intel/AMD GPU VA-API + Vulkan supported)
 
 ## Screenshots
 
