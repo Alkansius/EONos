@@ -695,7 +695,7 @@ EOF_LOCK_TRIGGER
 
     # Sync hardware support packages, udev backlight/hwdb rules, and OpenRC coldplug/NM ordering.
     missing_hw=""
-    for hw_pkg in accountsservice brightnessctl brightnessctl-udev cage chrony chrony-openrc gtk4-layer-shell eudev-hwids hwdata iw libinput libinput-udev libnotify linux-firmware-amdgpu linux-firmware-i915 linux-firmware-radeon linux-firmware-xe networkmanager-cli networkmanager-tui pciutils tzdata usbutils bluez-firmware bluez-hid2hci bluez-obexd bluez-btmgmt bluez-cups sbc libldac libfreeaptx liblc3 fdk-aac spandsp cups cups-openrc cups-client cups-filters cups-pk-helper cups-pdf avahi avahi-openrc avahi-tools brlaser splix hplip hplip-ppd gutenprint-cups ghostscript qpdf; do
+    for hw_pkg in accountsservice brightnessctl brightnessctl-udev cage chrony chrony-openrc gtk4-layer-shell eudev-hwids hwdata iw libinput libinput-udev libnotify linux-firmware-amdgpu linux-firmware-i915 linux-firmware-radeon linux-firmware-xe networkmanager-cli networkmanager-tui pciutils pipewire-tools pulseaudio-utils tzdata usbutils bluez-firmware bluez-hid2hci bluez-obexd bluez-btmgmt bluez-cups sbc libldac libfreeaptx liblc3 fdk-aac spandsp cups cups-openrc cups-client cups-filters cups-pk-helper cups-pdf avahi avahi-openrc avahi-tools brlaser splix hplip hplip-ppd gutenprint-cups ghostscript qpdf; do
         apk info -e "$hw_pkg" >/dev/null 2>&1 || missing_hw="${missing_hw} ${hw_pkg}"
     done
     if [ -n "$missing_hw" ]; then

@@ -193,6 +193,8 @@ chroot_exec apk add --no-cache \
     pipewire-pulse \
     pipewire-alsa \
     pipewire-spa-bluez \
+    pipewire-tools \
+    pulseaudio-utils \
     wireplumber \
     flatpak \
     xdg-desktop-portal \
