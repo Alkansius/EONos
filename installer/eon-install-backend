@@ -376,7 +376,7 @@ if [ "$USERNAME" != "eon" ]; then
     if chroot_target id -u eon >/dev/null 2>&1; then
         chroot_target userdel -r eon >/dev/null 2>&1 || true
     fi
-    chroot_target useradd -m -s /bin/bash -G wheel,users,netdev,video,audio,input,plugdev -c "$FULLNAME" "$USERNAME"
+    chroot_target useradd -m -s /bin/bash -G wheel,users,netdev,video,audio,input,plugdev,lp,lpadmin -c "$FULLNAME" "$USERNAME"
     mkdir -p \
         "${TARGET}/home/${USERNAME}/.config" \
         "${TARGET}/home/${USERNAME}/Desktop" \

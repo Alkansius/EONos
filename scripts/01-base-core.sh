@@ -158,6 +158,33 @@ chroot_exec apk add --no-cache \
     wireless-regdb \
     bluez \
     bluez-openrc \
+    bluez-firmware \
+    bluez-hid2hci \
+    bluez-obexd \
+    bluez-btmgmt \
+    bluez-cups \
+    sbc \
+    libldac \
+    libfreeaptx \
+    liblc3 \
+    fdk-aac \
+    spandsp \
+    cups \
+    cups-openrc \
+    cups-client \
+    cups-filters \
+    cups-pk-helper \
+    cups-pdf \
+    avahi \
+    avahi-openrc \
+    avahi-tools \
+    brlaser \
+    splix \
+    hplip \
+    hplip-ppd \
+    gutenprint-cups \
+    ghostscript \
+    qpdf \
     upower \
     upower-udev \
     power-profiles-daemon \
@@ -374,6 +401,11 @@ hid-multitouch
 elan_i2c
 synaptics_i2c
 psmouse
+uhid
+hidp
+btusb
+bnep
+rfcomm
 EOF
 chmod 0644 "${ROOTFS}/etc/modules"
 
@@ -389,14 +421,14 @@ chmod 0644 "${ROOTFS}/etc/fstab"
 # ---------------------------------------------------------------------------
 step "01.4: Configuring user 'eon', groups, and doas privileges"
 
-for grp in wheel users netdev video audio input plugdev; do
+for grp in wheel users netdev video audio input plugdev lp lpadmin; do
     chroot_exec sh -c "getent group '${grp}' >/dev/null || addgroup '${grp}'"
 done
 
 if ! chroot_exec id -u eon >/dev/null 2>&1; then
-    chroot_exec useradd -m -s /bin/bash -G wheel,users,netdev,video,audio,input,plugdev -c "Eon OS User" eon
+    chroot_exec useradd -m -s /bin/bash -G wheel,users,netdev,video,audio,input,plugdev,lp,lpadmin -c "Eon OS User" eon
 else
-    chroot_exec usermod -s /bin/bash -a -G wheel,users,netdev,video,audio,input,plugdev eon
+    chroot_exec usermod -s /bin/bash -a -G wheel,users,netdev,video,audio,input,plugdev,lp,lpadmin eon
 fi
 
 printf 'eon:%s\nroot:%s\n' "$EON_USER_PASS" "$EON_ROOT_PASS" | chroot_exec chpasswd
@@ -829,18 +861,46 @@ add_rc_service elogind default
 add_rc_service polkit default
 add_rc_service networkmanager default
 add_rc_service bluetooth default
+add_rc_service avahi-daemon default
+add_rc_service cupsd default
 if [ -d "${ROOTFS}/etc/bluetooth" ]; then
     cat > "${ROOTFS}/etc/bluetooth/main.conf" <<'EOF'
 [General]
+ControllerMode = dual
+MultiProfile = multiple
 FastConnectable = true
 JustWorksRepairing = always
-ControllerMode = dual
+Experimental = true
+KernelExperimental = true
 
 [Policy]
 AutoEnable = true
+ReconnectAttempts = 7
+ReconnectIntervals = 1,2,4,8,16,32,64
 EOF
     chmod 0644 "${ROOTFS}/etc/bluetooth/main.conf"
+    cat > "${ROOTFS}/etc/bluetooth/input.conf" <<'EOF'
+[General]
+IdleTimeout = 0
+UserspaceHID = true
+ClassicBondedOnly = false
+LEAutoSecurity = true
+EOF
+    chmod 0644 "${ROOTFS}/etc/bluetooth/input.conf"
 fi
+if [ -f "${ROOTFS}/etc/cups/cups-files.conf" ]; then
+    if grep -qE '^[#[:space:]]*SystemGroup[[:space:]]' "${ROOTFS}/etc/cups/cups-files.conf"; then
+        sed -i -E 's/^[#[:space:]]*SystemGroup[[:space:]].*/SystemGroup lpadmin wheel root/' "${ROOTFS}/etc/cups/cups-files.conf"
+    else
+        printf '\nSystemGroup lpadmin wheel root\n' >> "${ROOTFS}/etc/cups/cups-files.conf"
+    fi
+fi
+mkdir -p "${ROOTFS}/etc/udev/rules.d"
+cat > "${ROOTFS}/etc/udev/rules.d/87-eon-printers.rules" <<'EOF'
+# Allow desktop users and CUPS to access USB printers seamlessly.
+SUBSYSTEM=="usb", ATTR{bInterfaceClass}=="07", GROUP="lp", MODE="0660", TAG+="uaccess"
+EOF
+chmod 0644 "${ROOTFS}/etc/udev/rules.d/87-eon-printers.rules"
 add_rc_service plymouth-quit default
 if [ -x "${ROOTFS}/etc/init.d/chronyd" ]; then
     add_rc_service chronyd default
@@ -992,6 +1052,7 @@ polkit.addRule(function(action, subject) {
         action.id.indexOf("org.freedesktop.UPower.") === 0 ||
         action.id.indexOf("net.hadess.PowerProfiles.") === 0 ||
         action.id.indexOf("org.bluez.") === 0 ||
+        action.id.indexOf("org.opensuse.cupspkhelper.") === 0 ||
         action.id.indexOf("org.freedesktop.rfkill.") === 0 ||
         action.id.indexOf("org.freedesktop.udisks2.") === 0 ||
         action.id.indexOf("org.freedesktop.timedate1.") === 0

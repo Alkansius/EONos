@@ -695,7 +695,7 @@ EOF_LOCK_TRIGGER
 
     # Sync hardware support packages, udev backlight/hwdb rules, and OpenRC coldplug/NM ordering.
     missing_hw=""
-    for hw_pkg in accountsservice brightnessctl brightnessctl-udev cage chrony chrony-openrc gtk4-layer-shell eudev-hwids hwdata iw libinput libinput-udev libnotify linux-firmware-amdgpu linux-firmware-i915 linux-firmware-radeon linux-firmware-xe networkmanager-cli networkmanager-tui pciutils tzdata usbutils; do
+    for hw_pkg in accountsservice brightnessctl brightnessctl-udev cage chrony chrony-openrc gtk4-layer-shell eudev-hwids hwdata iw libinput libinput-udev libnotify linux-firmware-amdgpu linux-firmware-i915 linux-firmware-radeon linux-firmware-xe networkmanager-cli networkmanager-tui pciutils tzdata usbutils bluez-firmware bluez-hid2hci bluez-obexd bluez-btmgmt bluez-cups sbc libldac libfreeaptx liblc3 fdk-aac spandsp cups cups-openrc cups-client cups-filters cups-pk-helper cups-pdf avahi avahi-openrc avahi-tools brlaser splix hplip hplip-ppd gutenprint-cups ghostscript qpdf; do
         apk info -e "$hw_pkg" >/dev/null 2>&1 || missing_hw="${missing_hw} ${hw_pkg}"
     done
     if [ -n "$missing_hw" ]; then
@@ -727,6 +727,7 @@ polkit.addRule(function(action, subject) {
         action.id.indexOf("org.freedesktop.UPower.") === 0 ||
         action.id.indexOf("net.hadess.PowerProfiles.") === 0 ||
         action.id.indexOf("org.bluez.") === 0 ||
+        action.id.indexOf("org.opensuse.cupspkhelper.") === 0 ||
         action.id.indexOf("org.freedesktop.rfkill.") === 0 ||
         action.id.indexOf("org.freedesktop.udisks2.") === 0 ||
         action.id.indexOf("org.freedesktop.timedate1.") === 0
@@ -764,9 +765,50 @@ EOF_DRM_UDEV
     chmod 0644 /etc/udev/rules.d/86-eon-drm-hotplug.rules
 
     touch /etc/modules
-    for mod in i2c-dev i2c-hid i2c-hid-acpi hid-multitouch elan_i2c synaptics_i2c psmouse; do
+    for mod in i2c-dev i2c-hid i2c-hid-acpi hid-multitouch elan_i2c synaptics_i2c psmouse uhid hidp btusb bnep rfcomm; do
         grep -qx "$mod" /etc/modules 2>/dev/null || printf '%s\n' "$mod" >> /etc/modules
     done
+    command -v modprobe >/dev/null 2>&1 && {
+        modprobe uhid >/dev/null 2>&1 || true
+        modprobe hidp >/dev/null 2>&1 || true
+    }
+
+    # Ensure printing groups, CUPS config, USB printer udev rule, and services are enabled.
+    for grp in lp lpadmin; do
+        getent group "$grp" >/dev/null 2>&1 || addgroup "$grp" >/dev/null 2>&1 || true
+    done
+    for udir in /home/*; do
+        [ -d "$udir" ] || continue
+        u="$(basename "$udir")"
+        id -u "$u" >/dev/null 2>&1 || continue
+        addgroup "$u" lp >/dev/null 2>&1 || usermod -a -G lp "$u" >/dev/null 2>&1 || true
+        addgroup "$u" lpadmin >/dev/null 2>&1 || usermod -a -G lpadmin "$u" >/dev/null 2>&1 || true
+    done
+    if [ -f /etc/cups/cups-files.conf ]; then
+        if grep -qE '^[#[:space:]]*SystemGroup[[:space:]]' /etc/cups/cups-files.conf; then
+            sed -i -E 's/^[#[:space:]]*SystemGroup[[:space:]].*/SystemGroup lpadmin wheel root/' /etc/cups/cups-files.conf
+        else
+            printf '\nSystemGroup lpadmin wheel root\n' >> /etc/cups/cups-files.conf
+        fi
+    fi
+    cat > /etc/udev/rules.d/87-eon-printers.rules <<'EOF_PRN_UDEV'
+# Allow desktop users and CUPS to access USB printers seamlessly.
+SUBSYSTEM=="usb", ATTR{bInterfaceClass}=="07", GROUP="lp", MODE="0660", TAG+="uaccess"
+EOF_PRN_UDEV
+    chmod 0644 /etc/udev/rules.d/87-eon-printers.rules
+    if command -v rc-update >/dev/null 2>&1; then
+        [ -x /etc/init.d/bluetooth ] && rc-update add bluetooth default >/dev/null 2>&1 || true
+        [ -x /etc/init.d/avahi-daemon ] && rc-update add avahi-daemon default >/dev/null 2>&1 || true
+        [ -x /etc/init.d/cupsd ] && rc-update add cupsd default >/dev/null 2>&1 || true
+    fi
+    if command -v rc-service >/dev/null 2>&1; then
+        if [ -x /etc/init.d/avahi-daemon ]; then
+            rc-service avahi-daemon status >/dev/null 2>&1 || rc-service avahi-daemon start >/dev/null 2>&1 || true
+        fi
+        if [ -x /etc/init.d/cupsd ]; then
+            rc-service cupsd status >/dev/null 2>&1 || rc-service cupsd start >/dev/null 2>&1 || true
+        fi
+    fi
 
     cat > /etc/NetworkManager/conf.d/10-eon-network.conf <<'EOF_NM_CONF'
 [main]
@@ -1080,14 +1122,30 @@ sync_eon_shell_files_from_repo() {
     if [ -d /etc/bluetooth ]; then
         cat > /etc/bluetooth/main.conf <<'EOF'
 [General]
+ControllerMode = dual
+MultiProfile = multiple
 FastConnectable = true
 JustWorksRepairing = always
-ControllerMode = dual
+Experimental = true
+KernelExperimental = true
 
 [Policy]
 AutoEnable = true
+ReconnectAttempts = 7
+ReconnectIntervals = 1,2,4,8,16,32,64
 EOF
         chmod 0644 /etc/bluetooth/main.conf
+        cat > /etc/bluetooth/input.conf <<'EOF'
+[General]
+IdleTimeout = 0
+UserspaceHID = true
+ClassicBondedOnly = false
+LEAutoSecurity = true
+EOF
+        chmod 0644 /etc/bluetooth/input.conf
+        if command -v rc-service >/dev/null 2>&1 && [ -x /etc/init.d/bluetooth ]; then
+            rc-service bluetooth status >/dev/null 2>&1 && rc-service bluetooth restart >/dev/null 2>&1 || true
+        fi
     fi
 
     # Sync /etc/skel defaults and safe system styles to user profiles (preserving user accent, wallpaper, dock pins).
