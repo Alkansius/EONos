@@ -1159,10 +1159,21 @@ EOF
         [ -f "${src}/config/gtk-4.0/gtk.css" ] && install -m 0644 "${src}/config/gtk-4.0/gtk.css" "${cfg_root}/gtk-4.0/gtk.css"
         [ -f "${src}/config/xdg-desktop-portal/portals.conf" ] && install -m 0644 "${src}/config/xdg-desktop-portal/portals.conf" "${cfg_root}/xdg-desktop-portal/portals.conf"
         if [ "$cfg_root" = "/etc/skel/.config" ]; then
+            [ -f "${src}/config/gtk-3.0/window-mode.css" ] && install -m 0644 "${src}/config/gtk-3.0/window-mode.css" "${cfg_root}/gtk-3.0/window-mode.css"
+            [ -f "${src}/config/gtk-4.0/window-mode.css" ] && install -m 0644 "${src}/config/gtk-4.0/window-mode.css" "${cfg_root}/gtk-4.0/window-mode.css"
             [ -f "${src}/config/gtk-4.0/accent.css" ] && install -m 0644 "${src}/config/gtk-4.0/accent.css" "${cfg_root}/gtk-4.0/accent.css"
             [ -f "${src}/config/eon-de/dock-pins.conf" ] && install -m 0644 "${src}/config/eon-de/dock-pins.conf" "${cfg_root}/eon-de/dock-pins.conf"
             [ -f "${src}/config/mimeapps.list" ] && install -m 0644 "${src}/config/mimeapps.list" "${cfg_root}/mimeapps.list"
         else
+            [ ! -f "${cfg_root}/gtk-3.0/window-mode.css" ] && [ -f "${src}/config/gtk-3.0/window-mode.css" ] && install -m 0644 "${src}/config/gtk-3.0/window-mode.css" "${cfg_root}/gtk-3.0/window-mode.css"
+            [ ! -f "${cfg_root}/gtk-4.0/window-mode.css" ] && [ -f "${src}/config/gtk-4.0/window-mode.css" ] && install -m 0644 "${src}/config/gtk-4.0/window-mode.css" "${cfg_root}/gtk-4.0/window-mode.css"
+            if [ "$(cat "${cfg_root}/eon-de/window-mode" 2>/dev/null || true)" = "standard" ] && [ -f "${cfg_root}/labwc/rc.xml" ]; then
+                sed -i \
+                    -e 's|<decoration>server</decoration>|<decoration>client</decoration>|' \
+                    -e 's|<cornerRadius>0</cornerRadius>|<cornerRadius>8</cornerRadius>|' \
+                    -e '/<windowRule identifier="\*" serverDecoration="yes" \/>/d' \
+                    "${cfg_root}/labwc/rc.xml" 2>/dev/null || true
+            fi
             u="$(basename "$(dirname "$cfg_root")")"
             if [ -f "${cfg_root}/eon-de/dock-pins.conf" ]; then
                 sed -i 's/^firefox\.desktop$/chromium.desktop/' "${cfg_root}/eon-de/dock-pins.conf" 2>/dev/null || true
