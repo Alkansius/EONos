@@ -430,9 +430,10 @@ if [ -d "$INSTALLER_SRC" ]; then
     fi
 fi
 
-# Configure Flathub remote for GNOME Software (Store)
+# Configure Flathub remote for GNOME Software (Store) and expose GTK CSS overrides to Flatpaks
 if chroot_exec command -v flatpak >/dev/null 2>&1; then
     chroot_exec flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo >/dev/null 2>&1 || true
+    chroot_exec flatpak override --system --filesystem=xdg-config/gtk-4.0:ro --filesystem=xdg-config/gtk-3.0:ro >/dev/null 2>&1 || true
 fi
 
 # Rename standard GNOME apps to clean native EON-DE names (Terminal, Files, Browser, Store, etc.)

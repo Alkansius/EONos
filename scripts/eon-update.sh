@@ -1148,7 +1148,12 @@ EOF
         fi
     fi
 
-    # Sync /etc/skel defaults and safe system styles to user profiles (preserving user accent, wallpaper, dock pins).
+    # Allow Flatpak GNOME/GTK apps to read user GTK3/GTK4 window-mode & theme CSS
+    if command -v flatpak >/dev/null 2>&1; then
+        flatpak override --system --filesystem=xdg-config/gtk-4.0:ro --filesystem=xdg-config/gtk-3.0:ro >/dev/null 2>&1 || true
+    fi
+
+    # Sync /etc/skel defaults and safe system styles to user profiles (preserving user accent, wallpaper, dock pins, window mode).
     for cfg_root in /etc/skel/.config /home/*/.config; do
         [ -d "$cfg_root" ] || continue
         mkdir -p "${cfg_root}/labwc" "${cfg_root}/gtk-3.0" "${cfg_root}/gtk-4.0" "${cfg_root}/xdg-desktop-portal" "${cfg_root}/eon-de"
@@ -1165,14 +1170,82 @@ EOF
             [ -f "${src}/config/eon-de/dock-pins.conf" ] && install -m 0644 "${src}/config/eon-de/dock-pins.conf" "${cfg_root}/eon-de/dock-pins.conf"
             [ -f "${src}/config/mimeapps.list" ] && install -m 0644 "${src}/config/mimeapps.list" "${cfg_root}/mimeapps.list"
         else
-            [ ! -f "${cfg_root}/gtk-3.0/window-mode.css" ] && [ -f "${src}/config/gtk-3.0/window-mode.css" ] && install -m 0644 "${src}/config/gtk-3.0/window-mode.css" "${cfg_root}/gtk-3.0/window-mode.css"
-            [ ! -f "${cfg_root}/gtk-4.0/window-mode.css" ] && [ -f "${src}/config/gtk-4.0/window-mode.css" ] && install -m 0644 "${src}/config/gtk-4.0/window-mode.css" "${cfg_root}/gtk-4.0/window-mode.css"
-            if [ "$(cat "${cfg_root}/eon-de/window-mode" 2>/dev/null || true)" = "standard" ] && [ -f "${cfg_root}/labwc/rc.xml" ]; then
-                sed -i \
-                    -e 's|<decoration>server</decoration>|<decoration>client</decoration>|' \
-                    -e 's|<cornerRadius>0</cornerRadius>|<cornerRadius>8</cornerRadius>|' \
-                    -e '/<windowRule identifier="\*" serverDecoration="yes" \/>/d' \
-                    "${cfg_root}/labwc/rc.xml" 2>/dev/null || true
+            if [ "$(cat "${cfg_root}/eon-de/window-mode" 2>/dev/null || true)" = "standard" ]; then
+                cat > "${cfg_root}/gtk-4.0/window-mode.css" <<'EOF_WM4'
+/* EON Window Mode: standard (rounded 12px corners + native headerbar buttons) */
+:root {
+    --window-radius: 12px;
+}
+
+window.csd,
+window.csd > decoration,
+window.eon-settings-window,
+window.eon-phone-window {
+    --window-radius: 12px;
+    border-radius: 12px;
+    outline: none;
+}
+
+window.csd.tiled,
+window.csd.tiled > decoration,
+window.csd.maximized,
+window.csd.fullscreen,
+window.eon-settings-window.maximized,
+window.eon-settings-window.fullscreen,
+window.eon-phone-window.maximized,
+window.eon-phone-window.fullscreen {
+    --window-radius: 0px;
+    border-radius: 0px;
+}
+
+window.csd headerbar windowcontrols,
+window.csd headerbar windowcontrols > button,
+windowcontrols,
+windowcontrols > button {
+    min-width: 24px;
+    min-height: 24px;
+    padding: 2px;
+    color: var(--headerbar-fg-color);
+    opacity: 1;
+}
+EOF_WM4
+                cat > "${cfg_root}/gtk-3.0/window-mode.css" <<'EOF_WM3'
+/* EON Window Mode: standard (rounded 12px corners + native titlebar buttons) */
+window.csd,
+window.csd decoration {
+    border-radius: 12px;
+    margin: 0;
+}
+
+window.csd.tiled,
+window.csd.tiled decoration,
+window.csd.maximized,
+window.csd.fullscreen {
+    border-radius: 0;
+    box-shadow: none;
+    margin: 0;
+}
+
+headerbar button.titlebutton,
+.titlebar button.titlebutton {
+    min-width: 24px;
+    min-height: 24px;
+    padding: 2px;
+    color: #edf2f7;
+    opacity: 1;
+}
+EOF_WM3
+                chmod 0644 "${cfg_root}/gtk-4.0/window-mode.css" "${cfg_root}/gtk-3.0/window-mode.css"
+                if [ -f "${cfg_root}/labwc/rc.xml" ]; then
+                    sed -i \
+                        -e 's|<decoration>server</decoration>|<decoration>client</decoration>|' \
+                        -e 's|<cornerRadius>0</cornerRadius>|<cornerRadius>8</cornerRadius>|' \
+                        -e '/<windowRule identifier="\*" serverDecoration="yes" \/>/d' \
+                        "${cfg_root}/labwc/rc.xml" 2>/dev/null || true
+                fi
+            else
+                [ -f "${src}/config/gtk-3.0/window-mode.css" ] && install -m 0644 "${src}/config/gtk-3.0/window-mode.css" "${cfg_root}/gtk-3.0/window-mode.css"
+                [ -f "${src}/config/gtk-4.0/window-mode.css" ] && install -m 0644 "${src}/config/gtk-4.0/window-mode.css" "${cfg_root}/gtk-4.0/window-mode.css"
             fi
             u="$(basename "$(dirname "$cfg_root")")"
             if [ -f "${cfg_root}/eon-de/dock-pins.conf" ]; then
