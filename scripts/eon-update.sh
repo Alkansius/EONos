@@ -1125,6 +1125,8 @@ sync_eon_shell_files_from_repo() {
 ControllerMode = dual
 MultiProfile = multiple
 FastConnectable = true
+PairableTimeout = 0
+DiscoverableTimeout = 180
 JustWorksRepairing = always
 Experimental = true
 KernelExperimental = true
@@ -1144,7 +1146,7 @@ LEAutoSecurity = true
 EOF
         chmod 0644 /etc/bluetooth/input.conf
         if command -v rc-service >/dev/null 2>&1 && [ -x /etc/init.d/bluetooth ]; then
-            rc-service bluetooth status >/dev/null 2>&1 && rc-service bluetooth restart >/dev/null 2>&1 || true
+            rc-service bluetooth restart >/dev/null 2>&1 || rc-service bluetooth start >/dev/null 2>&1 || true
         fi
     fi
 

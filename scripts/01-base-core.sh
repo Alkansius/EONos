@@ -871,6 +871,8 @@ if [ -d "${ROOTFS}/etc/bluetooth" ]; then
 ControllerMode = dual
 MultiProfile = multiple
 FastConnectable = true
+PairableTimeout = 0
+DiscoverableTimeout = 180
 JustWorksRepairing = always
 Experimental = true
 KernelExperimental = true
