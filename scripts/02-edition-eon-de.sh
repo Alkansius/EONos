@@ -78,7 +78,6 @@ chroot_exec apk add --no-cache \
     desktop-file-utils \
     openssh-client \
     wl-clipboard \
-    clipman \
     grim \
     slurp \
     satty \

@@ -1333,6 +1333,8 @@ reload_eon_shell_sessions() {
                 pkill -u "$uname" -x "$svc" >/dev/null 2>&1 || true
             fi
         done
+        # Stop legacy text-only clipman watcher now replaced by eon-surface native clipboard service.
+        pkill -u "$uname" -f 'clipman store' >/dev/null 2>&1 || true
     done
 }
 
