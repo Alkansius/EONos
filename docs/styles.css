@@ -2612,17 +2612,16 @@ html[data-theme="light"] .tile-tag-link:hover {
   display: grid;
   grid-template-columns: 1.45fr 1fr;
   gap: 18px;
-  align-items: stretch;
+  align-items: center;
 }
 
 .video-tour-stage {
   border-radius: var(--radius-inner);
-  background: #06090d;
-  border: 1px solid rgba(55, 199, 201, 0.35);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
+  background: transparent;
+  border: none;
+  box-shadow: none;
   overflow: hidden;
-  display: flex;
-  align-items: center;
+  align-self: center;
 }
 
 .video-tour-player {
@@ -2707,8 +2706,8 @@ html[data-theme="light"] .tile-video-tour {
 }
 
 html[data-theme="light"] .video-tour-stage {
-  border-color: rgba(13, 141, 153, 0.35);
-  box-shadow: 0 10px 26px rgba(9, 44, 52, 0.14);
+  border: none;
+  box-shadow: none;
 }
 
 html[data-theme="light"] .tour-chapter {
