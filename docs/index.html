@@ -354,6 +354,78 @@
           <h3 data-i18n="p4_title">Фірмовий Greeter та інсталятор</h3>
           <p data-i18n="p4_desc">GTK4-екран входу й блокування eon-greeter із синхронізацією аватара, іконки Fluent, тихий Limine + Plymouth та інсталятор із 16 мовами й розкладкою ABNT2.</p>
         </article>
+
+        <!-- Interactive Video Walkthrough Tile -->
+        <article class="bento-tile tile-video-tour span-12" id="tour">
+          <div class="tile-top-row">
+            <span class="support-badge" data-i18n="tour_badge">Відеотуторіал · EON Obsidian</span>
+            <span class="tile-tag">1080p · 60 fps · 0:24</span>
+          </div>
+          <div class="tour-head">
+            <h3 data-i18n="tour_title">Відеоогляд оболонки EON Shell</h3>
+            <p class="tour-desc" data-i18n="tour_desc">Короткий інтерактивний огляд щоденного робочого процесу: док, меню програм, центр керування, розумні кути вікон, тайлінг і полотно робочих просторів 2×2.</p>
+          </div>
+          <div class="video-tour-layout">
+            <div class="video-tour-stage">
+              <video
+                id="shellTourVideo"
+                class="video-tour-player"
+                controls
+                playsinline
+                muted
+                loop
+                preload="metadata"
+                poster="assets/showcase/video-tour-poster.jpg"
+              >
+                <source src="assets/showcase/eon-shell-overview.mp4" type="video/mp4" />
+              </video>
+            </div>
+            <div class="video-tour-chapters" role="list" aria-label="Video walkthrough chapters">
+              <button type="button" class="tour-chapter active" role="listitem" data-seek="0.8">
+                <span class="tour-time">0:00</span>
+                <span class="tour-chapter-copy">
+                  <strong data-i18n="tour_ch1_t">Чистий робочий стіл і док</strong>
+                  <span data-i18n="tour_ch1_d">Мінімалістична естетика EON Obsidian</span>
+                </span>
+              </button>
+              <button type="button" class="tour-chapter" role="listitem" data-seek="3.6">
+                <span class="tour-time">0:03</span>
+                <span class="tour-chapter-copy">
+                  <strong data-i18n="tour_ch2_t">Меню застосунків і пошук</strong>
+                  <span data-i18n="tour_ch2_d">Висувний 4-колонковий eon-drawer</span>
+                </span>
+              </button>
+              <button type="button" class="tour-chapter" role="listitem" data-seek="7.2">
+                <span class="tour-time">0:06</span>
+                <span class="tour-chapter-copy">
+                  <strong data-i18n="tour_ch3_t">Центр керування</strong>
+                  <span data-i18n="tour_ch3_d">Швидкі налаштування, звук, яскравість і сповіщення</span>
+                </span>
+              </button>
+              <button type="button" class="tour-chapter" role="listitem" data-seek="11.4">
+                <span class="tour-time">0:10</span>
+                <span class="tour-chapter-copy">
+                  <strong data-i18n="tour_ch4_t">Розумні кути вікон</strong>
+                  <span data-i18n="tour_ch4_d">Кнопки згортання й закриття при наведенні</span>
+                </span>
+              </button>
+              <button type="button" class="tour-chapter" role="listitem" data-seek="16.0">
+                <span class="tour-time">0:15</span>
+                <span class="tour-chapter-copy">
+                  <strong data-i18n="tour_ch5_t">Тайлінг у 2 та 4 вікна</strong>
+                  <span data-i18n="tour_ch5_d">Плавне розділення екрана з індикацією в доку</span>
+                </span>
+              </button>
+              <button type="button" class="tour-chapter" role="listitem" data-seek="21.2">
+                <span class="tour-time">0:19</span>
+                <span class="tour-chapter-copy">
+                  <strong data-i18n="tour_ch6_t">Робочі простори 2×2</strong>
+                  <span data-i18n="tour_ch6_d">Єдине полотно з підсвічуванням у кільці меню</span>
+                </span>
+              </button>
+            </div>
+          </div>
+        </article>
       </div>
     </section>
 
@@ -776,11 +848,11 @@
         <article class="bento-tile tile-gallery-stage span-7">
           <div class="gallery-toolbar">
             <div class="gallery-filters" role="group" aria-label="Gallery category filter">
-              <button type="button" class="gal-filter-btn active" data-gal-filter="all" data-i18n="gal_f_all">Усі (11)</button>
-              <button type="button" class="gal-filter-btn" data-gal-filter="mockup" data-i18n="gal_f_mockups">Мокапи і фото (5)</button>
-              <button type="button" class="gal-filter-btn" data-gal-filter="screen" data-i18n="gal_f_screens">Скріншоти (6)</button>
+              <button type="button" class="gal-filter-btn active" data-gal-filter="all" data-i18n="gal_f_all">Усі (20)</button>
+              <button type="button" class="gal-filter-btn" data-gal-filter="mockup" data-i18n="gal_f_mockups">Мокапи і фото (8)</button>
+              <button type="button" class="gal-filter-btn" data-gal-filter="screen" data-i18n="gal_f_screens">Скріншоти (12)</button>
             </div>
-            <span class="gallery-counter" id="galleryCounter">1 / 11</span>
+            <span class="gallery-counter" id="galleryCounter">1 / 20</span>
           </div>
 
           <div class="gallery-stage-wrap">
@@ -792,16 +864,16 @@
             >
               <img
                 id="galleryMainImg"
-                src="assets/showcase/mockup-eon-control.jpg"
-                alt="EON OS EON Shell Control Center on workstation laptop mockup"
+                src="assets/showcase/photo-expo-apps.jpg"
+                alt="HP EliteBook running EON OS 2x2 Expo with Steam, Chromium, My Phone QR code, EON Phone, and Discord"
               />
             </button>
             <button type="button" class="gallery-nav gallery-prev" id="galleryPrev" aria-label="Previous image">‹</button>
             <button type="button" class="gallery-nav gallery-next" id="galleryNext" aria-label="Next image">›</button>
           </div>
 
-          <p class="media-caption" id="galleryCaption" data-i18n="gal_cap_1">
-            Мокап · EON OS на ноутбуці з розкритою панеллю EON Control (матове скло Sailfish Ambience) та живими сповіщеннями Sony Xperia XA2.
+          <p class="media-caption" id="galleryCaption" data-i18n="gal_cap_12">
+            Живе фото · Єдине полотно 2×2 Expo на HP EliteBook: Steam, Chromium, «Мій телефон» із QR-кодом, EON Phone та Discord (приватні дані приховано).
           </p>
 
           <div class="gallery-thumbs" id="galleryThumbs" role="listbox" aria-label="Gallery thumbnails"></div>

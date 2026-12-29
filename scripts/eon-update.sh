@@ -1416,7 +1416,7 @@ run_eon_shell_update() {
 
     # 3. Sync EON Shell configs, themes, desktop files & prebuilt musl OTA bundle
     if r_sh="$(fetch_repo_sha "$SHELL_REPO_SLUG")"; then
-        if [ "$FORCE" -eq 1 ] || [ "$r_sh" != "$EON_SHELL_SHA" ]; then
+        if [ "$FORCE" -eq 1 ] || [ "$r_sh" != "$EON_SHELL_SHA" ] || [ ! -f /usr/share/eon/videos/eon-shell-overview.mp4 ]; then
             log "Fetching EON Shell snapshot (${r_sh})..."
             if curl -fsSL --connect-timeout 8 --max-time 120 "https://codeload.github.com/${SHELL_REPO_SLUG}/tar.gz/${r_sh}" -o "${WORK_DIR}/shell.tar.gz"; then
                 mkdir -p "${WORK_DIR}/shell-src"

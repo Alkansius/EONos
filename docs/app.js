@@ -83,6 +83,27 @@
   const GALLERY_ITEMS = [
     {
       type: "mockup",
+      src: "assets/showcase/photo-expo-apps.jpg",
+      capKey: "gal_cap_12",
+      alt: "HP EliteBook running EON OS 2x2 Expo with Steam, Chromium, My Phone QR code, EON Phone, and Discord",
+      portrait: false,
+    },
+    {
+      type: "mockup",
+      src: "assets/showcase/photo-expo-multitask.jpg",
+      capKey: "gal_cap_13",
+      alt: "HP EliteBook running EON OS 2x2 Expo multitasking with EON Music, Telegram, Mail, Files, Terminal, Settings, and Disks",
+      portrait: false,
+    },
+    {
+      type: "mockup",
+      src: "assets/showcase/photo-expo-elitebook.jpg",
+      capKey: "gal_cap_14",
+      alt: "Portrait photo of HP EliteBook running EON OS 2x2 Expo workspace canvas",
+      portrait: true,
+    },
+    {
+      type: "mockup",
       src: "assets/showcase/mockup-eon-control.jpg",
       capKey: "gal_cap_1",
       alt: "EON OS EON Shell Control Center and Xperia notifications on workstation laptop mockup",
@@ -114,6 +135,48 @@
       src: "assets/showcase/photo-elitebook-desktop.jpg",
       capKey: "gal_cap_5",
       alt: "HP EliteBook clean EON Shell desktop paired with Sony Xperia XA2",
+      portrait: false,
+    },
+    {
+      type: "screen",
+      src: "assets/showcase/screen-eon-split-settings-files.jpg",
+      capKey: "gal_cap_15",
+      alt: "Screenshot of tiled EON Settings and Files showing mounted Sony Xperia XA2 over SFTP",
+      portrait: false,
+    },
+    {
+      type: "screen",
+      src: "assets/showcase/screen-eon-personalization.jpg",
+      capKey: "gal_cap_16",
+      alt: "Screenshot of EON Settings Personalization panel with wallpapers, window style, animations, text size, and cursor size",
+      portrait: false,
+    },
+    {
+      type: "screen",
+      src: "assets/showcase/screen-eon-steam.jpg",
+      capKey: "gal_cap_17",
+      alt: "Screenshot of Steam Library running natively on EON OS with account data blurred",
+      portrait: false,
+    },
+    {
+      type: "screen",
+      src: "assets/showcase/screen-eon-discord.jpg",
+      capKey: "gal_cap_18",
+      alt: "Screenshot of Discord running on EON OS with private account fields blurred",
+      portrait: false,
+    },
+    {
+      type: "screen",
+      src: "assets/showcase/screen-eon-store-portproton.jpg",
+      capKey: "gal_cap_19",
+      alt: "Screenshot of EON App Store displaying PortProton from Flathub",
+      portrait: false,
+    },
+    {
+      type: "screen",
+      src: "assets/showcase/screen-eon-store-chess.jpg",
+      capKey: "gal_cap_20",
+      alt: "Screenshot of EON App Store displaying ChessMD from Flathub",
       portrait: false,
     },
     {
@@ -430,6 +493,60 @@
         thumbBtn.addEventListener("click", () => {
           galIndex = idx;
           renderGallery();
+
+  // Interactive EON Shell video walkthrough controls
+  const tourVideo = document.getElementById("shellTourVideo");
+  const tourChapters = Array.from(document.querySelectorAll(".tour-chapter[data-seek]"));
+  if (tourVideo && tourChapters.length) {
+    const TOUR_BOUNDS = [0, 2.7, 6.25, 9.65, 14.85, 19.35];
+
+    const setActiveChapter = (idx) => {
+      tourChapters.forEach((btn, i) => {
+        btn.classList.toggle("active", i === idx);
+      });
+    };
+
+    tourChapters.forEach((btn, idx) => {
+      btn.addEventListener("click", () => {
+        const seek = Number(btn.dataset.seek);
+        if (Number.isFinite(seek)) {
+          tourVideo.currentTime = seek;
+          setActiveChapter(idx);
+          tourVideo.play().catch(() => {});
+        }
+      });
+    });
+
+    tourVideo.addEventListener("timeupdate", () => {
+      const ct = tourVideo.currentTime;
+      let activeIdx = 0;
+      for (let i = TOUR_BOUNDS.length - 1; i >= 0; i--) {
+        if (ct >= TOUR_BOUNDS[i]) {
+          activeIdx = i;
+          break;
+        }
+      }
+      setActiveChapter(activeIdx);
+    });
+
+    const prefersReduced =
+      window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!prefersReduced && "IntersectionObserver" in window) {
+      const vio = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              tourVideo.play().catch(() => {});
+            } else {
+              tourVideo.pause();
+            }
+          });
+        },
+        { threshold: 0.35 }
+      );
+      vio.observe(tourVideo);
+    }
+  }
         });
         galleryThumbs.appendChild(thumbBtn);
       });
@@ -445,6 +562,60 @@
     if (!items.length) return;
     galIndex = (galIndex + delta + items.length) % items.length;
     renderGallery();
+
+  // Interactive EON Shell video walkthrough controls
+  const tourVideo = document.getElementById("shellTourVideo");
+  const tourChapters = Array.from(document.querySelectorAll(".tour-chapter[data-seek]"));
+  if (tourVideo && tourChapters.length) {
+    const TOUR_BOUNDS = [0, 2.7, 6.25, 9.65, 14.85, 19.35];
+
+    const setActiveChapter = (idx) => {
+      tourChapters.forEach((btn, i) => {
+        btn.classList.toggle("active", i === idx);
+      });
+    };
+
+    tourChapters.forEach((btn, idx) => {
+      btn.addEventListener("click", () => {
+        const seek = Number(btn.dataset.seek);
+        if (Number.isFinite(seek)) {
+          tourVideo.currentTime = seek;
+          setActiveChapter(idx);
+          tourVideo.play().catch(() => {});
+        }
+      });
+    });
+
+    tourVideo.addEventListener("timeupdate", () => {
+      const ct = tourVideo.currentTime;
+      let activeIdx = 0;
+      for (let i = TOUR_BOUNDS.length - 1; i >= 0; i--) {
+        if (ct >= TOUR_BOUNDS[i]) {
+          activeIdx = i;
+          break;
+        }
+      }
+      setActiveChapter(activeIdx);
+    });
+
+    const prefersReduced =
+      window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!prefersReduced && "IntersectionObserver" in window) {
+      const vio = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              tourVideo.play().catch(() => {});
+            } else {
+              tourVideo.pause();
+            }
+          });
+        },
+        { threshold: 0.35 }
+      );
+      vio.observe(tourVideo);
+    }
+  }
   }
 
   galleryFilterBtns.forEach((btn) => {
@@ -453,6 +624,60 @@
       galIndex = 0;
       galleryFilterBtns.forEach((b) => b.classList.toggle("active", b === btn));
       renderGallery();
+
+  // Interactive EON Shell video walkthrough controls
+  const tourVideo = document.getElementById("shellTourVideo");
+  const tourChapters = Array.from(document.querySelectorAll(".tour-chapter[data-seek]"));
+  if (tourVideo && tourChapters.length) {
+    const TOUR_BOUNDS = [0, 2.7, 6.25, 9.65, 14.85, 19.35];
+
+    const setActiveChapter = (idx) => {
+      tourChapters.forEach((btn, i) => {
+        btn.classList.toggle("active", i === idx);
+      });
+    };
+
+    tourChapters.forEach((btn, idx) => {
+      btn.addEventListener("click", () => {
+        const seek = Number(btn.dataset.seek);
+        if (Number.isFinite(seek)) {
+          tourVideo.currentTime = seek;
+          setActiveChapter(idx);
+          tourVideo.play().catch(() => {});
+        }
+      });
+    });
+
+    tourVideo.addEventListener("timeupdate", () => {
+      const ct = tourVideo.currentTime;
+      let activeIdx = 0;
+      for (let i = TOUR_BOUNDS.length - 1; i >= 0; i--) {
+        if (ct >= TOUR_BOUNDS[i]) {
+          activeIdx = i;
+          break;
+        }
+      }
+      setActiveChapter(activeIdx);
+    });
+
+    const prefersReduced =
+      window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!prefersReduced && "IntersectionObserver" in window) {
+      const vio = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              tourVideo.play().catch(() => {});
+            } else {
+              tourVideo.pause();
+            }
+          });
+        },
+        { threshold: 0.35 }
+      );
+      vio.observe(tourVideo);
+    }
+  }
     });
   });
 
@@ -490,6 +715,60 @@
   });
 
   renderGallery();
+
+  // Interactive EON Shell video walkthrough controls
+  const tourVideo = document.getElementById("shellTourVideo");
+  const tourChapters = Array.from(document.querySelectorAll(".tour-chapter[data-seek]"));
+  if (tourVideo && tourChapters.length) {
+    const TOUR_BOUNDS = [0, 2.7, 6.25, 9.65, 14.85, 19.35];
+
+    const setActiveChapter = (idx) => {
+      tourChapters.forEach((btn, i) => {
+        btn.classList.toggle("active", i === idx);
+      });
+    };
+
+    tourChapters.forEach((btn, idx) => {
+      btn.addEventListener("click", () => {
+        const seek = Number(btn.dataset.seek);
+        if (Number.isFinite(seek)) {
+          tourVideo.currentTime = seek;
+          setActiveChapter(idx);
+          tourVideo.play().catch(() => {});
+        }
+      });
+    });
+
+    tourVideo.addEventListener("timeupdate", () => {
+      const ct = tourVideo.currentTime;
+      let activeIdx = 0;
+      for (let i = TOUR_BOUNDS.length - 1; i >= 0; i--) {
+        if (ct >= TOUR_BOUNDS[i]) {
+          activeIdx = i;
+          break;
+        }
+      }
+      setActiveChapter(activeIdx);
+    });
+
+    const prefersReduced =
+      window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!prefersReduced && "IntersectionObserver" in window) {
+      const vio = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              tourVideo.play().catch(() => {});
+            } else {
+              tourVideo.pause();
+            }
+          });
+        },
+        { threshold: 0.35 }
+      );
+      vio.observe(tourVideo);
+    }
+  }
 
   // Subtle cursor spotlight tracking on Bento tiles
   document.querySelectorAll(".bento-tile").forEach((tile) => {
