@@ -209,7 +209,7 @@
     },
     {
       type: "screen",
-      src: "assets/showcase/screen-eon-settings.png",
+      src: "assets/showcase/screen-eon-settings.jpg",
       capKey: "gal_cap_9",
       alt: "Screenshot of native EON Settings System and OTA updates page",
       portrait: false,
