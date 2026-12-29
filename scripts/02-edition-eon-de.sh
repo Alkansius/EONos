@@ -192,6 +192,13 @@ for svg_icon in "${EON_DE_DIR}/share/icons/hicolor/scalable/apps/"*.svg; do
 done
 chroot_exec gtk4-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
 
+# Install EON Shell Obsidian overview video for Settings -> System (About This Device)
+if [ -f "${EON_DE_DIR}/assets/eon-shell-overview.mp4" ]; then
+    mkdir -p "${ROOTFS}/usr/share/eon/videos"
+    install -m 0644 "${EON_DE_DIR}/assets/eon-shell-overview.mp4" \
+        "${ROOTFS}/usr/share/eon/videos/eon-shell-overview.mp4"
+fi
+
 # Install EON Music (custom Amberol fork with artist background imagery & offline cache)
 if [ -x "${EON_DE_DIR}/build/bin/eon-music" ] && [ -f "${EON_DE_DIR}/build/share/amberol/amberol.gresource" ]; then
     install -m 0755 "${EON_DE_DIR}/build/bin/eon-music" "${ROOTFS}/usr/bin/eon-music"

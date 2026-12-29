@@ -1076,6 +1076,10 @@ sync_eon_shell_files_from_repo() {
         [ -f "$ic" ] || continue
         install -m 0644 "$ic" "/usr/share/icons/hicolor/scalable/apps/$(basename "$ic")"
     done
+    if [ -f "${src}/assets/eon-shell-overview.mp4" ]; then
+        mkdir -p /usr/share/eon/videos
+        install -m 0644 "${src}/assets/eon-shell-overview.mp4" /usr/share/eon/videos/eon-shell-overview.mp4
+    fi
     [ -f "${src}/scripts/eon-screenshot" ] && install -m 0755 "${src}/scripts/eon-screenshot" /usr/bin/eon-screenshot
     [ -f "${src}/scripts/eon-idle-apply" ] && install -m 0755 "${src}/scripts/eon-idle-apply" /usr/bin/eon-idle-apply
     [ -f "${src}/scripts/eon-auto-scale" ] && install -m 0755 "${src}/scripts/eon-auto-scale" /usr/bin/eon-auto-scale
