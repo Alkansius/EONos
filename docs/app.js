@@ -64,19 +64,19 @@
 
   const HERO_VIEWS = [
     {
-      src: "assets/showcase/screen-eon-hero-music.jpg",
-      capKey: "cap_hero_hub",
-      alt: "EON OS running EON Shell with Sailfish Ambience Control Center and EON Music",
+      src: "assets/showcase/screen-eon-drawer.png",
+      capKey: "cap_hero_ws",
+      alt: "EON Shell clean desktop and 4-column App Drawer with Fluent icons and pill search bar",
+    },
+    {
+      src: "assets/showcase/screen-eon-desktop.png",
+      capKey: "cap_hero_clean",
+      alt: "Clean minimalist EON Shell desktop with left dock and cyan telemetry ring",
     },
     {
       src: "assets/showcase/photo-elitebook-connect.jpg",
       capKey: "cap_hero_sys",
       alt: "HP EliteBook running EON OS fastfetch and EON Connect paired with Sony Xperia XA2 on Sailfish OS",
-    },
-    {
-      src: "assets/showcase/screen-eon-drawer.png",
-      capKey: "cap_hero_ws",
-      alt: "EON Shell 4-column App Drawer with Fluent icons and pill search bar",
     },
   ];
 
@@ -428,7 +428,7 @@
     lightboxGalleryMode = false;
   }
 
-  // Hero view switcher
+  // Hero view switcher (App Drawer / Clean Desktop / EON Connect)
   const heroDisplayImg = document.getElementById("heroDisplayImg");
   const heroLightboxTrigger = document.getElementById("heroLightboxTrigger");
   const heroSwitchBtns = document.querySelectorAll(".hero-switch-btn[data-hero-idx]");

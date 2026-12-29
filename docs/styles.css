@@ -607,6 +607,30 @@ html[data-theme="light"] .theme-toggle .icon-moon {
   aspect-ratio: 16 / 9;
 }
 
+.hero-media-frame {
+  position: relative;
+  width: 100%;
+  border-radius: var(--radius-inner);
+  overflow: hidden;
+  background: transparent;
+  border: none;
+}
+
+.hero-screen-video {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  background: #06090d;
+}
+
+.hero-img-btn {
+  width: 100%;
+  height: 100%;
+  border: none;
+  border-radius: var(--radius-inner);
+}
+
 .hero-screen-img {
   width: 100%;
   height: 100%;
@@ -614,7 +638,7 @@ html[data-theme="light"] .theme-toggle .icon-moon {
   transition: transform 320ms ease;
 }
 
-.hero-display:hover .hero-screen-img {
+.hero-img-btn:hover .hero-screen-img {
   transform: scale(1.015);
 }
 
