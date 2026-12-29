@@ -21,6 +21,7 @@ LOCK_FILE="/run/eon-update.lock"
 
 AUTO_MODE=0
 CHECK_ONLY=0
+NOTIFY_ONLY=0
 SKIP_APK=0
 SKIP_FLATPAK=0
 SKIP_APPLETS=0
@@ -40,6 +41,8 @@ Alpine Linux apk repositories, and Flatpak (Flathub).
 
 Options:
   --check                   Check for available updates without installing
+  --notify-if-available     Monthly background check: notify desktop once when updates
+                            exist without installing or restarting (installed systems only)
   --auto                    Background OTA mode (installed systems only, skips
                             heavy native Rust compilation if prebuilt bundle is pending)
   --applets-from-dir <DIR>  Install prebuilt musl applet binaries from DIR
@@ -73,6 +76,10 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --check)
             CHECK_ONLY=1
+            shift
+            ;;
+        --notify-if-available)
+            NOTIFY_ONLY=1
             shift
             ;;
         --auto)
@@ -157,7 +164,7 @@ is_installed_system() {
     return 1
 }
 
-if [ "$AUTO_MODE" -eq 1 ] && [ "$FORCE" -ne 1 ]; then
+if { [ "$AUTO_MODE" -eq 1 ] || [ "$NOTIFY_ONLY" -eq 1 ]; } && [ "$FORCE" -ne 1 ]; then
     if ! is_installed_system; then
         exit 0
     fi
@@ -170,7 +177,7 @@ elif command -v doas >/dev/null 2>&1; then
 elif command -v sudo >/dev/null 2>&1; then
     SUDO="sudo"
 else
-    [ "$CHECK_ONLY" -eq 1 ] && SUDO="" || die "Root privileges required (doas or sudo)."
+    { [ "$CHECK_ONLY" -eq 1 ] || [ "$NOTIFY_ONLY" -eq 1 ]; } && SUDO="" || die "Root privileges required (doas or sudo)."
 fi
 
 run_priv() {
@@ -181,7 +188,7 @@ run_priv() {
     fi
 }
 
-if [ "$CHECK_ONLY" -eq 0 ] && [ "$FORCE" -ne 1 ] && [ "$(id -u)" -ne 0 ]; then
+if [ "$CHECK_ONLY" -eq 0 ] && [ "$NOTIFY_ONLY" -eq 0 ] && [ "$FORCE" -ne 1 ] && [ "$(id -u)" -ne 0 ]; then
     set --
     [ "$AUTO_MODE" -eq 1 ] && set -- "$@" --auto
     [ "$SKIP_APK" -eq 1 ] && set -- "$@" --no-apk
@@ -960,29 +967,16 @@ EOF_ACCOUNTS
     done
     command -v rfkill >/dev/null 2>&1 && rfkill unblock wifi >/dev/null 2>&1 || true
 
-    # Ensure background hourly + NetworkManager online OTA triggers stay installed on disk systems.
+    # Migrate legacy hourly / network-dispatcher OTA triggers to monthly notification-only checks.
     if is_installed_system; then
-        mkdir -p /etc/periodic/hourly /etc/NetworkManager/dispatcher.d
-        cat > /etc/periodic/hourly/eon-ota-sync <<'EOF_CRON'
+        rm -f /etc/periodic/hourly/eon-ota-sync /etc/NetworkManager/dispatcher.d/90-eon-ota
+        mkdir -p /etc/periodic/monthly
+        cat > /etc/periodic/monthly/eon-ota-check <<'EOF_CRON'
 #!/bin/sh
 [ -x /usr/bin/eon-update ] || exit 0
-exec /usr/bin/eon-update --auto
+exec /usr/bin/eon-update --notify-if-available
 EOF_CRON
-        chmod 0755 /etc/periodic/hourly/eon-ota-sync
-
-        cat > /etc/NetworkManager/dispatcher.d/90-eon-ota <<'EOF_NM'
-#!/bin/sh
-case "${2:-}" in
-    up|connectivity-change)
-        [ -x /usr/bin/eon-update ] || exit 0
-        (
-            sleep 5
-            exec /usr/bin/eon-update --auto
-        ) >/dev/null 2>&1 &
-        ;;
-esac
-EOF_NM
-        chmod 0755 /etc/NetworkManager/dispatcher.d/90-eon-ota
+        chmod 0755 /etc/periodic/monthly/eon-ota-check
 
         if [ -x /etc/init.d/crond ] && command -v rc-update >/dev/null 2>&1; then
             rc-update add crond default >/dev/null 2>&1 || true
@@ -1045,27 +1039,14 @@ sync_eon_shell_base_from_os_repo() {
         install -m 0755 "${src}/services/eon-timedated/eon-timedated.initd" /etc/init.d/eon-timedated
     fi
     if is_installed_system; then
-        mkdir -p /etc/periodic/hourly /etc/NetworkManager/dispatcher.d
-        cat > /etc/periodic/hourly/eon-ota-sync <<'EOF_CRON'
+        rm -f /etc/periodic/hourly/eon-ota-sync /etc/NetworkManager/dispatcher.d/90-eon-ota
+        mkdir -p /etc/periodic/monthly
+        cat > /etc/periodic/monthly/eon-ota-check <<'EOF_CRON'
 #!/bin/sh
 [ -x /usr/bin/eon-update ] || exit 0
-exec /usr/bin/eon-update --auto
+exec /usr/bin/eon-update --notify-if-available
 EOF_CRON
-        chmod 0755 /etc/periodic/hourly/eon-ota-sync
-
-        cat > /etc/NetworkManager/dispatcher.d/90-eon-ota <<'EOF_NM'
-#!/bin/sh
-case "${2:-}" in
-    up|connectivity-change)
-        [ -x /usr/bin/eon-update ] || exit 0
-        (
-            sleep 5
-            exec /usr/bin/eon-update --auto
-        ) >/dev/null 2>&1 &
-        ;;
-esac
-EOF_NM
-        chmod 0755 /etc/NetworkManager/dispatcher.d/90-eon-ota
+        chmod 0755 /etc/periodic/monthly/eon-ota-check
 
         if [ -x /etc/init.d/crond ] && command -v rc-update >/dev/null 2>&1; then
             rc-update add crond default >/dev/null 2>&1 || true
@@ -1576,7 +1557,70 @@ run_eon_shell_update() {
     exit 0
 }
 
+run_notify_check() {
+    mkdir -p /run "$STATE_DIR" 2>/dev/null || true
+    if [ -w /run ]; then
+        exec 9>"$LOCK_FILE"
+        if ! flock -n 9; then
+            exit 0
+        fi
+    fi
+
+    pending=""
+    add_pending() {
+        item="$1"
+        if [ -n "$pending" ]; then
+            pending="${pending}, ${item}"
+        else
+            pending="${item}"
+        fi
+    }
+
+    if is_eon_shell_edition; then
+        if r_os="$(fetch_repo_sha "$REPO_SLUG")" && [ "$r_os" != "$EON_REPO_SHA" ]; then
+            add_pending "EON OS"
+        fi
+        if r_sh="$(fetch_repo_sha "$SHELL_REPO_SLUG")" && [ "$r_sh" != "$EON_SHELL_SHA" ]; then
+            add_pending "EON Shell"
+        fi
+        if r_co="$(fetch_repo_sha "$CONNECT_REPO_SLUG")" && [ "$r_co" != "$EON_CONNECT_SHA" ]; then
+            add_pending "EON Connect"
+        fi
+        if r_mu="$(fetch_repo_sha "$MUSIC_REPO_SLUG")" && [ "$r_mu" != "$EON_MUSIC_SHA" ]; then
+            add_pending "EON Music"
+        fi
+    else
+        if r_os="$(fetch_remote_sha)" && [ "$r_os" != "$EON_REPO_SHA" ]; then
+            add_pending "EON OS"
+        fi
+    fi
+
+    if [ "$SKIP_APK" -eq 0 ] && command -v apk >/dev/null 2>&1; then
+        if [ "$(id -u)" -eq 0 ]; then
+            apk update >/dev/null 2>&1 || true
+        fi
+        if apk upgrade --simulate --available 2>/dev/null | grep -qE 'Upgrading|Installing|Replacing'; then
+            add_pending "Alpine"
+        fi
+    fi
+
+    if [ "$SKIP_FLATPAK" -eq 0 ] && command -v flatpak >/dev/null 2>&1; then
+        if flatpak remote-ls --updates 2>/dev/null | grep -q .; then
+            add_pending "Flatpak"
+        fi
+    fi
+
+    if [ -n "$pending" ]; then
+        notify_desktop "EON OS Update Available" "Доступне щомісячне оновлення системи (${pending}). Відкрийте Налаштування → Про систему для встановлення."
+    fi
+    exit 0
+}
+
 load_state
+
+if [ "$NOTIFY_ONLY" -eq 1 ]; then
+    run_notify_check
+fi
 
 if is_eon_shell_edition; then
     run_eon_shell_update

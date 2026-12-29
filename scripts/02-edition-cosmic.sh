@@ -870,28 +870,16 @@ if [ "${SKIP_COMP_PATCH:-0}" != "1" ] && [ -f "$COMP_PATCH" ]; then
     install -m 0755 "${COMP_CACHE_DIR}/cosmic-comp" "${ROOTFS}/usr/local/bin/cosmic-comp"
 fi
 
-# Install automatic background GitHub OTA updater (active only on disk-installed systems).
-mkdir -p "${ROOTFS}/etc/periodic/hourly" "${ROOTFS}/etc/NetworkManager/dispatcher.d"
-cat > "${ROOTFS}/etc/periodic/hourly/eon-ota-sync" <<'EOF'
+# Remove legacy hourly / network-dispatcher auto-updaters and install a monthly update notification check
+# (active only on disk-installed systems). Full updates run on demand via Settings → Update System or `eon-update`.
+rm -f "${ROOTFS}/etc/periodic/hourly/eon-ota-sync" "${ROOTFS}/etc/NetworkManager/dispatcher.d/90-eon-ota"
+mkdir -p "${ROOTFS}/etc/periodic/monthly"
+cat > "${ROOTFS}/etc/periodic/monthly/eon-ota-check" <<'EOF'
 #!/bin/sh
 [ -x /usr/bin/eon-update ] || exit 0
-exec /usr/bin/eon-update --auto
+exec /usr/bin/eon-update --notify-if-available
 EOF
-chmod 0755 "${ROOTFS}/etc/periodic/hourly/eon-ota-sync"
-
-cat > "${ROOTFS}/etc/NetworkManager/dispatcher.d/90-eon-ota" <<'EOF'
-#!/bin/sh
-case "${2:-}" in
-    up|connectivity-change)
-        [ -x /usr/bin/eon-update ] || exit 0
-        (
-            sleep 5
-            exec /usr/bin/eon-update --auto
-        ) >/dev/null 2>&1 &
-        ;;
-esac
-EOF
-chmod 0755 "${ROOTFS}/etc/NetworkManager/dispatcher.d/90-eon-ota"
+chmod 0755 "${ROOTFS}/etc/periodic/monthly/eon-ota-check"
 
 chroot_exec gtk-update-icon-cache -f -t /usr/share/icons/hicolor || true
 

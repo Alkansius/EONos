@@ -259,28 +259,16 @@ add_rc_service openrc-settingsd default
 add_rc_service eon-greeter default
 add_rc_service crond default
 
-# Install automatic background GitHub OTA updater (active only on disk-installed systems).
-mkdir -p "${ROOTFS}/etc/periodic/hourly" "${ROOTFS}/etc/NetworkManager/dispatcher.d" "${ROOTFS}/var/lib/eon-update"
-cat > "${ROOTFS}/etc/periodic/hourly/eon-ota-sync" <<'EOF'
+# Remove legacy hourly / network-dispatcher auto-updaters and install a monthly update notification check
+# (active only on disk-installed systems). Full updates run on demand via Settings → Update System or `eon-update`.
+rm -f "${ROOTFS}/etc/periodic/hourly/eon-ota-sync" "${ROOTFS}/etc/NetworkManager/dispatcher.d/90-eon-ota"
+mkdir -p "${ROOTFS}/etc/periodic/monthly" "${ROOTFS}/var/lib/eon-update"
+cat > "${ROOTFS}/etc/periodic/monthly/eon-ota-check" <<'EOF'
 #!/bin/sh
 [ -x /usr/bin/eon-update ] || exit 0
-exec /usr/bin/eon-update --auto
+exec /usr/bin/eon-update --notify-if-available
 EOF
-chmod 0755 "${ROOTFS}/etc/periodic/hourly/eon-ota-sync"
-
-cat > "${ROOTFS}/etc/NetworkManager/dispatcher.d/90-eon-ota" <<'EOF'
-#!/bin/sh
-case "${2:-}" in
-    up|connectivity-change)
-        [ -x /usr/bin/eon-update ] || exit 0
-        (
-            sleep 5
-            exec /usr/bin/eon-update --auto
-        ) >/dev/null 2>&1 &
-        ;;
-esac
-EOF
-chmod 0755 "${ROOTFS}/etc/NetworkManager/dispatcher.d/90-eon-ota"
+chmod 0755 "${ROOTFS}/etc/periodic/monthly/eon-ota-check"
 
 # Seed initial OTA commit state so installed systems know their exact ISO baseline.
 _eon_os_sha="$(git -C "${PROJECT_DIR}" rev-parse HEAD 2>/dev/null || true)"
