@@ -453,6 +453,46 @@ EOF
     WORK_DIR=""
 }
 
+remove_uki_nvram_entry() {
+    [ "$DRY_ENROLL" = "1" ] && return 0
+    [ "$BOOT_DIR" = "/boot" ] || return 0
+    [ -d "$EFI_DIR" ] || return 0
+    command -v efibootmgr >/dev/null 2>&1 || return 0
+
+    for bootnum in $(efibootmgr 2>/dev/null | awk '/Eon OS \(Secure Boot\)/ {sub(/^Boot/, "", $1); sub(/\*.*/, "", $1); print $1}'); do
+        efibootmgr -b "$bootnum" -B >/dev/null 2>&1 || true
+    done
+}
+
+register_uki_nvram_entry() {
+    [ "$DRY_ENROLL" = "1" ] && return 0
+    [ "$BOOT_DIR" = "/boot" ] || return 0
+    [ -d "$EFI_DIR" ] || return 0
+    command -v efibootmgr >/dev/null 2>&1 || return 0
+    command -v findmnt >/dev/null 2>&1 || return 0
+    command -v lsblk >/dev/null 2>&1 || return 0
+
+    esp_src="$(findmnt -no SOURCE "$BOOT_DIR" 2>/dev/null || true)"
+    [ -n "$esp_src" ] || { warn "Could not resolve ESP source for ${BOOT_DIR}; skipping UEFI NVRAM UKI entry."; return 0; }
+    esp_pk="$(lsblk -no PKNAME "$esp_src" 2>/dev/null | head -n 1 || true)"
+    esp_part="$(lsblk -no PARTN "$esp_src" 2>/dev/null | head -n 1 || true)"
+    if [ -z "$esp_part" ]; then
+        base_dev="$(basename "$esp_src")"
+        [ -r "/sys/class/block/${base_dev}/partition" ] && esp_part="$(cat "/sys/class/block/${base_dev}/partition" 2>/dev/null || true)"
+    fi
+    if [ -z "$esp_pk" ] || [ -z "$esp_part" ]; then
+        warn "Could not resolve disk/partition for ${esp_src}; skipping UEFI NVRAM UKI entry."
+        return 0
+    fi
+
+    remove_uki_nvram_entry
+    if efibootmgr --create --disk "/dev/${esp_pk}" --part "$esp_part" --label "Eon OS (Secure Boot)" --loader '\EFI\eon\eon-os.efi' >/dev/null 2>&1; then
+        log "Registered direct UEFI NVRAM entry: Eon OS (Secure Boot) -> \\EFI\\eon\\eon-os.efi"
+    else
+        warn "efibootmgr could not create direct UKI boot entry (Limine fallback \\EFI\\BOOT\\BOOTX64.EFI remains installed)."
+    fi
+}
+
 cmd_enable() {
     include_ms=1
     include_fw=0
@@ -481,6 +521,7 @@ cmd_enable() {
 
     ensure_tools
     build_and_sign_all "$req_kver"
+    register_uki_nvram_entry
 
     EON_SB_ENABLED=1
     EON_SB_MICROSOFT="$include_ms"
@@ -569,6 +610,7 @@ cmd_sync() {
 
     ensure_tools
     build_and_sign_all "$req_kver"
+    register_uki_nvram_entry
 
     EON_SB_ENABLED=1
     EON_SB_UKI_KVER="$SIGNED_KVER"
@@ -665,6 +707,7 @@ EOF
     fi
 
     rm -f "${BOOT_DIR}/EFI/eon/eon-os.efi" "${BOOT_DIR}/EFI/eon/eon-os-recovery.efi"
+    remove_uki_nvram_entry
 
     if [ "$reset_keys" -eq 1 ] && [ "$DRY_ENROLL" != "1" ] && command -v sbctl >/dev/null 2>&1; then
         log "Resetting UEFI Secure Boot keys via sbctl reset..."
