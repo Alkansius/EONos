@@ -1,0 +1,41 @@
+#!/bin/sh
+# Eon OS Alpine kernel-hooks trigger: rebuild disk initramfs and re-sign UKIs + Limine
+# when kernel packages are upgraded directly via apk outside eon-update.
+
+set -eu
+
+[ "${EON_UPDATE_RUNNING:-0}" = "1" ] && exit 0
+[ $# -ge 2 ] || exit 0
+
+FLAVOR="$1"
+NEW_VER="$2"
+
+# Empty NEW_VER indicates kernel removal; nothing to sign.
+[ -n "$NEW_VER" ] || exit 0
+
+# Only run on disk-installed systems with Eon OS Secure Boot configured.
+if [ ! -f /etc/eon-installed ]; then
+    if [ ! -f /etc/alpine-release ] || [ -f /usr/share/applications/eon-installer.desktop ]; then
+        exit 0
+    fi
+fi
+
+STATE_FILE="/var/lib/eon-secureboot/state"
+[ -r "$STATE_FILE" ] || exit 0
+grep -q '^EON_SB_ENABLED=1$' "$STATE_FILE" || exit 0
+
+KVER="${NEW_VER}-${FLAVOR}"
+
+if [ -x /usr/share/mkinitfs/initramfs-eon-disk ] && [ -f /etc/mkinitfs/mkinitfs.conf ]; then
+    echo "[eon-secureboot-hook] Regenerating /boot/initramfs-lts for ${KVER}..."
+    mkinitfs -C zstd \
+        -c /etc/mkinitfs/mkinitfs.conf \
+        -i /usr/share/mkinitfs/initramfs-eon-disk \
+        -o /boot/initramfs-lts \
+        "$KVER"
+fi
+
+if [ -x /usr/bin/eon-secureboot ]; then
+    echo "[eon-secureboot-hook] Re-signing UKIs and Limine for ${KVER}..."
+    /usr/bin/eon-secureboot sync --if-enabled --kver "$KVER"
+fi

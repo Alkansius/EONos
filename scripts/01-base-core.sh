@@ -137,6 +137,11 @@ chroot_exec apk add --no-cache \
     dbus-openrc \
     doas \
     limine \
+    sbctl \
+    efi-mkuki \
+    systemd-efistub \
+    sbsigntool \
+    kernel-hooks \
     plymouth \
     plymouth-drm \
     plymouth-themes \
@@ -465,6 +470,15 @@ quiet: yes
     cmdline: eon.verbose loglevel=4
 EOF
 chmod 0644 "${ROOTFS}/boot/limine/limine.conf"
+
+# Install Eon OS Secure Boot manager and Alpine kernel-hooks trigger
+if [ -f "${SCRIPT_DIR}/eon-secureboot" ]; then
+    install -m 0755 "${SCRIPT_DIR}/eon-secureboot" "${ROOTFS}/usr/bin/eon-secureboot"
+fi
+if [ -f "${SCRIPT_DIR}/90-eon-secureboot.hook" ]; then
+    mkdir -p "${ROOTFS}/etc/kernel-hooks.d"
+    install -m 0755 "${SCRIPT_DIR}/90-eon-secureboot.hook" "${ROOTFS}/etc/kernel-hooks.d/90-eon-secureboot.hook"
+fi
 
 PLYMOUTH_THEME_DIR="${ROOTFS}/usr/share/plymouth/themes/eon"
 mkdir -p "$PLYMOUTH_THEME_DIR" "${ROOTFS}/etc/plymouth"

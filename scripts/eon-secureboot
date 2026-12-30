@@ -1,0 +1,724 @@
+#!/bin/sh
+# Eon OS UEFI Secure Boot Manager (sbctl + efi-mkuki UKI + Limine enroll-config).
+# Configures, verifies, re-signs, and disables custom-key Secure Boot on
+# disk-installed Eon OS systems without requiring a Microsoft-signed shim.
+
+set -eu
+
+BOOT_DIR="${EON_SB_BOOT_DIR:-/boot}"
+STATE_DIR="${EON_SB_STATE_DIR:-/var/lib/eon-secureboot}"
+STATE_FILE="${STATE_DIR}/state"
+EFI_DIR="${EON_SB_EFI_DIR:-/sys/firmware/efi}"
+OS_RELEASE="${EON_SB_OS_RELEASE:-/etc/os-release}"
+VMLINUZ="${EON_SB_VMLINUZ:-${BOOT_DIR}/vmlinuz-lts}"
+INITRAMFS="${EON_SB_INITRAMFS:-${BOOT_DIR}/initramfs-lts}"
+LIMINE_EFI_SRC="${EON_SB_LIMINE_EFI_SRC:-/usr/share/limine/BOOTX64.EFI}"
+EFISTUB="${EON_SB_EFISTUB:-/usr/lib/systemd/boot/efi/linuxx64.efi.stub}"
+SBCTL_KEY_DIR="/var/lib/sbctl/keys/db"
+SBCTL_DB_CERT="${SBCTL_KEY_DIR}/db.pem"
+SBCTL_DB_KEY="${SBCTL_KEY_DIR}/db.key"
+DRY_ENROLL="${EON_SB_DRY_ENROLL:-0}"
+
+PAUSE_END=0
+WORK_DIR=""
+
+SB_GUID="8be4df61-93ca-11d2-aa0d-00e098032b8c"
+
+log() {
+    printf '[eon-secureboot] %s\n' "$*"
+}
+
+warn() {
+    printf '[eon-secureboot] WARNING: %s\n' "$*" >&2
+}
+
+die() {
+    printf '[eon-secureboot] ERROR: %s\n' "$*" >&2
+    exit 1
+}
+
+cleanup() {
+    rc=$?
+    if [ -n "$WORK_DIR" ] && [ -d "$WORK_DIR" ]; then
+        rm -rf "$WORK_DIR"
+    fi
+    if [ "$PAUSE_END" -eq 1 ]; then
+        printf '\nPress Enter to close... '
+        read -r _ || true
+    fi
+    exit "$rc"
+}
+trap cleanup EXIT INT TERM
+
+usage() {
+    cat <<'EOF'
+Usage: eon-secureboot <command> [options]
+
+Commands:
+  status [--kv]                     Show UEFI Secure Boot and UKI signing status
+  enable [options]                  Create keys (if needed), build & sign UKIs, enroll config & keys
+  sync [--if-enabled] [--kver VER]  Rebuild, enroll Limine config hash, and re-sign UKIs + Limine
+  verify                            Verify signatures on all installed Eon OS EFI images
+  disable [--reset-keys]            Restore standard unsigned Limine protocol: linux boot
+
+Options for enable:
+  --no-microsoft        Enroll only Eon OS keys (omit Microsoft UEFI CA keys)
+  --firmware-builtin    Also include firmware built-in db/KEK keys
+  --ignore-immutable    Pass --ignore-immutable to sbctl enroll-keys
+  --pause               Wait for Enter before exiting
+
+Options for sync / disable:
+  --if-enabled          Exit 0 silently if Secure Boot is not configured
+  --kver VER            Explicit kernel release version for efi-mkuki (-k)
+  --reset-keys          Also reset enrolled UEFI Secure Boot keys via sbctl reset
+  --pause               Wait for Enter before exiting
+EOF
+}
+
+is_installed_system() {
+    if [ -n "${EON_SB_INSTALLED_FILE:-}" ]; then
+        [ -f "$EON_SB_INSTALLED_FILE" ]
+        return $?
+    fi
+    if [ -f /etc/eon-installed ]; then
+        return 0
+    fi
+    if [ -f /etc/alpine-release ] && [ ! -f /usr/share/applications/eon-installer.desktop ]; then
+        return 0
+    fi
+    return 1
+}
+
+read_efivar_flag() {
+    name="$1"
+    f="${EFI_DIR}/efivars/${name}-${SB_GUID}"
+    [ -r "$f" ] || { printf '0'; return 0; }
+    val="$(od -An -t u1 -j 4 -N 1 "$f" 2>/dev/null | tr -d '[:space:]' || true)"
+    case "$val" in
+        1) printf '1' ;;
+        *) printf '0' ;;
+    esac
+}
+
+tools_ready() {
+    command -v sbctl >/dev/null 2>&1 || { printf '0'; return 0; }
+    command -v efi-mkuki >/dev/null 2>&1 || { printf '0'; return 0; }
+    command -v sbverify >/dev/null 2>&1 || { printf '0'; return 0; }
+    command -v limine >/dev/null 2>&1 || { printf '0'; return 0; }
+    command -v python3 >/dev/null 2>&1 || { printf '0'; return 0; }
+    [ -f "$EFISTUB" ] || { printf '0'; return 0; }
+    printf '1'
+}
+
+load_state() {
+    EON_SB_ENABLED=0
+    EON_SB_KEYS_ENROLLED=0
+    EON_SB_UKI_KVER=""
+    EON_SB_LAST_SIGNED=""
+    EON_SB_MICROSOFT=1
+    if [ -r "$STATE_FILE" ]; then
+        while IFS='=' read -r k v; do
+            case "$k" in
+                EON_SB_ENABLED) EON_SB_ENABLED="$v" ;;
+                EON_SB_KEYS_ENROLLED) EON_SB_KEYS_ENROLLED="$v" ;;
+                EON_SB_UKI_KVER) EON_SB_UKI_KVER="$v" ;;
+                EON_SB_LAST_SIGNED) EON_SB_LAST_SIGNED="$v" ;;
+                EON_SB_MICROSOFT) EON_SB_MICROSOFT="$v" ;;
+            esac
+        done < "$STATE_FILE"
+    fi
+}
+
+save_state() {
+    mkdir -p "$STATE_DIR"
+    tmp="${STATE_FILE}.new"
+    cat > "$tmp" <<EOF
+EON_SB_ENABLED=${EON_SB_ENABLED}
+EON_SB_KEYS_ENROLLED=${EON_SB_KEYS_ENROLLED}
+EON_SB_UKI_KVER=${EON_SB_UKI_KVER}
+EON_SB_LAST_SIGNED=${EON_SB_LAST_SIGNED}
+EON_SB_MICROSOFT=${EON_SB_MICROSOFT}
+EOF
+    chmod 0644 "$tmp"
+    mv -f "$tmp" "$STATE_FILE"
+}
+
+compute_status() {
+    UEFI=0
+    [ -d "$EFI_DIR" ] && UEFI=1
+    INSTALLED=0
+    is_installed_system && INSTALLED=1
+    SECURE_BOOT=0
+    SETUP_MODE=0
+    if [ "$UEFI" -eq 1 ]; then
+        SECURE_BOOT="$(read_efivar_flag SecureBoot)"
+        SETUP_MODE="$(read_efivar_flag SetupMode)"
+    fi
+    load_state
+    CONFIGURED=0
+    [ "$EON_SB_ENABLED" = "1" ] && CONFIGURED=1
+    KEYS_ENROLLED=0
+    [ "$EON_SB_KEYS_ENROLLED" = "1" ] && KEYS_ENROLLED=1
+    TOOLS_READY="$(tools_ready)"
+
+    if [ "$UEFI" -eq 0 ]; then
+        STATE="bios_only"
+    elif [ "$INSTALLED" -eq 0 ]; then
+        STATE="live_session"
+    elif [ "$SECURE_BOOT" -eq 1 ] && [ "$CONFIGURED" -eq 1 ]; then
+        STATE="active"
+    elif [ "$CONFIGURED" -eq 1 ] && [ "$KEYS_ENROLLED" -eq 1 ] && [ "$SECURE_BOOT" -eq 0 ]; then
+        STATE="ready_to_reboot"
+    elif [ "$SETUP_MODE" -eq 1 ]; then
+        STATE="setup_mode"
+    else
+        STATE="need_setup_mode"
+    fi
+}
+
+print_status() {
+    kv="$1"
+    compute_status
+    if [ "$kv" -eq 1 ]; then
+        cat <<EOF
+STATE=${STATE}
+UEFI=${UEFI}
+INSTALLED=${INSTALLED}
+SECURE_BOOT=${SECURE_BOOT}
+SETUP_MODE=${SETUP_MODE}
+CONFIGURED=${CONFIGURED}
+KEYS_ENROLLED=${KEYS_ENROLLED}
+TOOLS_READY=${TOOLS_READY}
+UKI_KVER=${EON_SB_UKI_KVER}
+LAST_SIGNED=${EON_SB_LAST_SIGNED}
+EOF
+        return 0
+    fi
+
+    printf 'Eon OS Secure Boot Status\n'
+    printf '  State         : %s\n' "$STATE"
+    printf '  UEFI          : %s\n' "$([ "$UEFI" -eq 1 ] && echo yes || echo no)"
+    printf '  Installed     : %s\n' "$([ "$INSTALLED" -eq 1 ] && echo yes || echo no)"
+    printf '  Secure Boot   : %s\n' "$([ "$SECURE_BOOT" -eq 1 ] && echo enabled || echo disabled)"
+    printf '  Setup Mode    : %s\n' "$([ "$SETUP_MODE" -eq 1 ] && echo enabled || echo disabled)"
+    printf '  UKI Configured: %s\n' "$([ "$CONFIGURED" -eq 1 ] && echo yes || echo no)"
+    printf '  Keys Enrolled : %s\n' "$([ "$KEYS_ENROLLED" -eq 1 ] && echo yes || echo no)"
+    printf '  Tools Ready   : %s\n' "$([ "$TOOLS_READY" -eq 1 ] && echo yes || echo no)"
+    [ -n "$EON_SB_UKI_KVER" ] && printf '  Signed Kernel : %s\n' "$EON_SB_UKI_KVER"
+    [ -n "$EON_SB_LAST_SIGNED" ] && printf '  Last Signed   : %s\n' "$EON_SB_LAST_SIGNED"
+    return 0
+}
+
+maybe_elevate() {
+    [ "$(id -u)" -eq 0 ] && return 0
+    if command -v doas >/dev/null 2>&1; then
+        exec doas "$0" "$@"
+    elif command -v sudo >/dev/null 2>&1; then
+        exec sudo "$0" "$@"
+    else
+        die "Root privileges required (doas or sudo)."
+    fi
+}
+
+ensure_tools() {
+    if [ "$(tools_ready)" = "1" ]; then
+        return 0
+    fi
+    if command -v apk >/dev/null 2>&1; then
+        log "Installing Secure Boot packages (sbctl, efi-mkuki, systemd-efistub, sbsigntool, kernel-hooks)..."
+        apk add --no-cache sbctl efi-mkuki systemd-efistub sbsigntool kernel-hooks
+    fi
+    [ "$(tools_ready)" = "1" ] || die "Required Secure Boot tools are missing (sbctl, efi-mkuki, systemd-efistub, sbverify, limine, python3)."
+}
+
+extract_cmdline_from_conf() {
+    conf="$1"
+    entry="$2"
+    [ -r "$conf" ] || return 0
+    awk -v target="$entry" '
+        /^\/Eon OS$/ { section="normal"; next }
+        /^\/Eon OS \(Verbose Recovery\)$/ { section="recovery"; next }
+        /^\/[^[:space:]]/ { section=""; next }
+        section==target && /^[[:space:]]*cmdline:/ {
+            sub(/^[[:space:]]*cmdline:[[:space:]]*/, "")
+            sub(/[[:space:]]+$/, "")
+            print
+            exit
+        }
+    ' "$conf"
+}
+
+resolve_root_uuid() {
+    if [ -n "${EON_SB_ROOT_UUID:-}" ]; then
+        printf '%s' "$EON_SB_ROOT_UUID"
+        return 0
+    fi
+    if command -v findmnt >/dev/null 2>&1; then
+        u="$(findmnt -no UUID / 2>/dev/null || true)"
+        if [ -n "$u" ]; then
+            printf '%s' "$u"
+            return 0
+        fi
+    fi
+    if [ -r /etc/fstab ]; then
+        u="$(awk '$2=="/" && $1 ~ /^UUID=/ { sub(/^UUID=/, "", $1); print $1; exit }' /etc/fstab 2>/dev/null || true)"
+        if [ -n "$u" ]; then
+            printf '%s' "$u"
+            return 0
+        fi
+    fi
+    if command -v blkid >/dev/null 2>&1; then
+        u="$(blkid -s UUID -o value -L EON_ROOT 2>/dev/null || true)"
+        if [ -n "$u" ]; then
+            printf '%s' "$u"
+            return 0
+        fi
+    fi
+    return 1
+}
+
+resolve_cmdlines() {
+    mkdir -p "$STATE_DIR"
+    normal_file="${STATE_DIR}/cmdline-normal"
+    recovery_file="${STATE_DIR}/cmdline-recovery"
+    backup_conf="${STATE_DIR}/limine.conf.linux-backup"
+    live_conf="${BOOT_DIR}/limine/limine.conf"
+
+    if [ ! -s "$normal_file" ]; then
+        c="$(extract_cmdline_from_conf "$backup_conf" "normal")"
+        [ -z "$c" ] && c="$(extract_cmdline_from_conf "$live_conf" "normal")"
+        if [ -z "$c" ]; then
+            root_uuid="$(resolve_root_uuid)" || die "Unable to determine root filesystem UUID for kernel cmdline."
+            c="root=UUID=${root_uuid} rootfstype=ext4 rw quiet splash loglevel=0 udev.log_level=0 rd.udev.log_level=0 vt.global_cursor_default=0 plymouth.use-simpledrm plymouth.ignore-serial-consoles nowatchdog"
+        fi
+        printf '%s\n' "$c" > "${normal_file}.new"
+        chmod 0644 "${normal_file}.new"
+        mv -f "${normal_file}.new" "$normal_file"
+    fi
+
+    if [ ! -s "$recovery_file" ]; then
+        c="$(extract_cmdline_from_conf "$backup_conf" "recovery")"
+        [ -z "$c" ] && c="$(extract_cmdline_from_conf "$live_conf" "recovery")"
+        if [ -z "$c" ]; then
+            root_uuid="$(resolve_root_uuid)" || die "Unable to determine root filesystem UUID for recovery cmdline."
+            c="root=UUID=${root_uuid} rootfstype=ext4 rw eon.verbose loglevel=4"
+        fi
+        printf '%s\n' "$c" > "${recovery_file}.new"
+        chmod 0644 "${recovery_file}.new"
+        mv -f "${recovery_file}.new" "$recovery_file"
+    fi
+}
+
+detect_kver() {
+    requested="$1"
+    if [ -n "$requested" ]; then
+        printf '%s' "$requested"
+        return 0
+    fi
+    if [ -d /lib/modules ]; then
+        k="$(ls -1t /lib/modules 2>/dev/null | head -n 1 || true)"
+        if [ -n "$k" ] && printf '%s' "$k" | grep -qE '^[0-9]+\.[0-9][0-9A-Za-z_.-]*$'; then
+            printf '%s' "$k"
+            return 0
+        fi
+    fi
+    u="$(uname -r 2>/dev/null || true)"
+    if printf '%s' "$u" | grep -qE '^[0-9]+\.[0-9][0-9A-Za-z_.-]*$'; then
+        printf '%s' "$u"
+        return 0
+    fi
+    printf ''
+}
+
+build_and_sign_all() {
+    req_kver="$1"
+
+    [ -f "$VMLINUZ" ] || die "Kernel image not found: ${VMLINUZ}"
+    [ -f "$INITRAMFS" ] || die "Initramfs image not found: ${INITRAMFS}"
+    [ -f "$LIMINE_EFI_SRC" ] || die "Limine EFI binary not found: ${LIMINE_EFI_SRC}"
+    [ -f "$EFISTUB" ] || die "systemd EFI stub not found: ${EFISTUB}"
+
+    if [ ! -f "$SBCTL_DB_KEY" ] || [ ! -f "$SBCTL_DB_CERT" ]; then
+        log "Creating custom Secure Boot keys with sbctl..."
+        sbctl create-keys
+    fi
+    [ -f "$SBCTL_DB_KEY" ] && [ -f "$SBCTL_DB_CERT" ] || die "sbctl signing keys missing under ${SBCTL_KEY_DIR}."
+
+    resolve_cmdlines
+    normal_file="${STATE_DIR}/cmdline-normal"
+    recovery_file="${STATE_DIR}/cmdline-recovery"
+    kver="$(detect_kver "$req_kver")"
+
+    WORK_DIR="$(mktemp -d /tmp/eon-secureboot.XXXXXX)"
+
+    # Backup original protocol: linux limine.conf once before switching to UKIs.
+    backup_conf="${STATE_DIR}/limine.conf.linux-backup"
+    live_conf="${BOOT_DIR}/limine/limine.conf"
+    if [ ! -f "$backup_conf" ] && [ -f "$live_conf" ] && grep -q 'protocol:[[:space:]]*linux' "$live_conf"; then
+        mkdir -p "$STATE_DIR"
+        cp -f "$live_conf" "$backup_conf"
+        chmod 0644 "$backup_conf"
+        log "Backed up original Limine config to ${backup_conf}."
+    fi
+
+    # Optional CPU microcode images (must precede initramfs).
+    ucode_args=""
+    for uc in "${BOOT_DIR}/intel-ucode.img" "${BOOT_DIR}/amd-ucode.img"; do
+        if [ -f "$uc" ]; then
+            ucode_args="${ucode_args} ${uc}"
+        fi
+    done
+
+    log "Building Unified Kernel Images (efi-mkuki${kver:+, kernel ${kver}})..."
+    # shellcheck disable=SC2086
+    if [ -n "$kver" ]; then
+        efi-mkuki -c "$normal_file" -k "$kver" -r "$OS_RELEASE" -S "$EFISTUB" \
+            -o "${WORK_DIR}/eon-os.unsigned.efi" "$VMLINUZ" $ucode_args "$INITRAMFS"
+        efi-mkuki -c "$recovery_file" -k "$kver" -r "$OS_RELEASE" -S "$EFISTUB" \
+            -o "${WORK_DIR}/eon-os-recovery.unsigned.efi" "$VMLINUZ" $ucode_args "$INITRAMFS"
+    else
+        efi-mkuki -c "$normal_file" -r "$OS_RELEASE" -S "$EFISTUB" \
+            -o "${WORK_DIR}/eon-os.unsigned.efi" "$VMLINUZ" $ucode_args "$INITRAMFS"
+        efi-mkuki -c "$recovery_file" -r "$OS_RELEASE" -S "$EFISTUB" \
+            -o "${WORK_DIR}/eon-os-recovery.unsigned.efi" "$VMLINUZ" $ucode_args "$INITRAMFS"
+    fi
+
+    # Generate Limine 12 EFI chainload config (firmware verifies signed UKIs).
+    staged_conf="${WORK_DIR}/limine.conf"
+    cat > "$staged_conf" <<'EOF'
+timeout: 0
+quiet: yes
+
+/Eon OS
+    protocol: efi
+    path: boot():/EFI/eon/eon-os.efi
+
+/Eon OS (Verbose Recovery)
+    protocol: efi
+    path: boot():/EFI/eon/eon-os-recovery.efi
+EOF
+    chmod 0644 "$staged_conf"
+
+    conf_hash="$(python3 -c 'import hashlib, sys; print(hashlib.blake2b(open(sys.argv[1], "rb").read(), digest_size=64).hexdigest())' "$staged_conf")"
+    [ "${#conf_hash}" -eq 128 ] || die "Invalid BLAKE2b hash length (${#conf_hash}) for limine.conf."
+
+    cp -f "$LIMINE_EFI_SRC" "${WORK_DIR}/BOOTX64.unsigned.EFI"
+    log "Enrolling limine.conf BLAKE2b checksum into Limine binary..."
+    limine enroll-config "${WORK_DIR}/BOOTX64.unsigned.EFI" "$conf_hash"
+
+    log "Signing UKIs and Limine bootloader with sbctl..."
+    sbctl sign -o "${WORK_DIR}/eon-os.efi" "${WORK_DIR}/eon-os.unsigned.efi"
+    sbctl sign -o "${WORK_DIR}/eon-os-recovery.efi" "${WORK_DIR}/eon-os-recovery.unsigned.efi"
+    sbctl sign -o "${WORK_DIR}/BOOTX64.EFI" "${WORK_DIR}/BOOTX64.unsigned.EFI"
+
+    log "Verifying PE/COFF signatures before installing to ${BOOT_DIR}..."
+    sbverify --cert "$SBCTL_DB_CERT" "${WORK_DIR}/eon-os.efi" >/dev/null || die "Signature verification failed for eon-os.efi"
+    sbverify --cert "$SBCTL_DB_CERT" "${WORK_DIR}/eon-os-recovery.efi" >/dev/null || die "Signature verification failed for eon-os-recovery.efi"
+    sbverify --cert "$SBCTL_DB_CERT" "${WORK_DIR}/BOOTX64.EFI" >/dev/null || die "Signature verification failed for BOOTX64.EFI"
+
+    mkdir -p "${BOOT_DIR}/EFI/eon" "${BOOT_DIR}/EFI/BOOT" "${BOOT_DIR}/limine"
+
+    for pair in \
+        "${WORK_DIR}/eon-os.efi:${BOOT_DIR}/EFI/eon/eon-os.efi" \
+        "${WORK_DIR}/eon-os-recovery.efi:${BOOT_DIR}/EFI/eon/eon-os-recovery.efi" \
+        "${WORK_DIR}/BOOTX64.EFI:${BOOT_DIR}/EFI/BOOT/BOOTX64.EFI" \
+        "${WORK_DIR}/BOOTX64.EFI:${BOOT_DIR}/EFI/eon/BOOTX64.EFI" \
+        "${staged_conf}:${BOOT_DIR}/limine/limine.conf"; do
+        src="${pair%%:*}"
+        dst="${pair#*:}"
+        cp -f "$src" "${dst}.new"
+        chmod 0644 "${dst}.new"
+        mv -f "${dst}.new" "$dst"
+    done
+
+    if [ "$DRY_ENROLL" != "1" ] && [ "$BOOT_DIR" = "/boot" ]; then
+        for p in \
+            "${BOOT_DIR}/EFI/eon/eon-os.efi" \
+            "${BOOT_DIR}/EFI/eon/eon-os-recovery.efi" \
+            "${BOOT_DIR}/EFI/BOOT/BOOTX64.EFI" \
+            "${BOOT_DIR}/EFI/eon/BOOTX64.EFI"; do
+            sbctl sign -s "$p" >/dev/null 2>&1 || true
+        done
+    fi
+
+    sync || true
+
+    SIGNED_KVER="$kver"
+    if [ -z "$SIGNED_KVER" ]; then
+        SIGNED_KVER="unknown"
+    fi
+    SIGNED_AT="$(date -u '+%Y-%m-%d %H:%M UTC' 2>/dev/null || echo 'now')"
+
+    rm -rf "$WORK_DIR"
+    WORK_DIR=""
+}
+
+cmd_enable() {
+    include_ms=1
+    include_fw=0
+    ignore_imm=0
+    req_kver=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --no-microsoft) include_ms=0 ;;
+            --firmware-builtin) include_fw=1 ;;
+            --ignore-immutable) ignore_imm=1 ;;
+            --kver)
+                [ $# -ge 2 ] || die "--kver requires a version"
+                req_kver="$2"
+                shift
+                ;;
+            --pause) PAUSE_END=1 ;;
+            -h|--help) usage; exit 0 ;;
+            *) die "Unknown option for enable: $1" ;;
+        esac
+        shift
+    done
+
+    compute_status
+    [ "$UEFI" -eq 1 ] || die "Legacy BIOS mode detected. Secure Boot requires UEFI firmware."
+    [ "$INSTALLED" -eq 1 ] || die "Install Eon OS to disk first before enabling Secure Boot."
+
+    ensure_tools
+    build_and_sign_all "$req_kver"
+
+    EON_SB_ENABLED=1
+    EON_SB_MICROSOFT="$include_ms"
+    EON_SB_UKI_KVER="$SIGNED_KVER"
+    EON_SB_LAST_SIGNED="$SIGNED_AT"
+
+    if [ "$DRY_ENROLL" = "1" ]; then
+        log "DRY_ENROLL=1: skipping efivar key enrollment."
+        EON_SB_KEYS_ENROLLED=1
+        save_state
+        log "Signed UKIs and Limine bootloader installed and verified."
+        return 0
+    fi
+
+    if [ "$SECURE_BOOT" -eq 1 ] && [ "$KEYS_ENROLLED" -eq 1 ]; then
+        save_state
+        log "Secure Boot is already active. UKIs and Limine bootloader have been re-signed."
+        return 0
+    fi
+
+    if [ "$SETUP_MODE" -ne 1 ]; then
+        EON_SB_KEYS_ENROLLED=0
+        save_state
+        printf '\n'
+        log "Signed UKIs and Limine are prepared and verified (safe to boot with Secure Boot off)."
+        log "UEFI is NOT in Setup Mode yet, so keys could not be enrolled automatically."
+        printf '\nNext steps to finish enabling Secure Boot:\n'
+        printf '  1. Reboot and open UEFI/BIOS setup (HP EliteBook: F10; others: F2 or Del).\n'
+        printf '  2. Open Security -> Secure Boot Configuration.\n'
+        printf '  3. Disable Secure Boot (if on), choose "Clear Secure Boot Keys" / Setup Mode, save & reboot.\n'
+        printf '  4. Run "eon-secureboot enable" again (or click Enable Secure Boot in Settings -> System).\n'
+        return 0
+    fi
+
+    enroll_args=""
+    [ "$include_ms" -eq 1 ] && enroll_args="${enroll_args} --microsoft"
+    [ "$include_fw" -eq 1 ] && enroll_args="${enroll_args} --firmware-builtin=db,KEK"
+    [ "$ignore_imm" -eq 1 ] && enroll_args="${enroll_args} --ignore-immutable"
+
+    log "Enrolling Secure Boot keys via sbctl enroll-keys${enroll_args}..."
+    # shellcheck disable=SC2086
+    if ! sbctl enroll-keys $enroll_args; then
+        EON_SB_KEYS_ENROLLED=0
+        save_state
+        printf '\n' >&2
+        warn "Key enrollment failed."
+        warn "On HP/OEM firmware with locked efivars, retry with:"
+        warn "  eon-secureboot enable --ignore-immutable"
+        warn "If option ROMs need vendor keys, retry with:"
+        warn "  eon-secureboot enable --firmware-builtin"
+        exit 1
+    fi
+
+    EON_SB_KEYS_ENROLLED=1
+    save_state
+    printf '\n'
+    log "Secure Boot keys enrolled and UKIs signed successfully!"
+    printf '\nFinal step:\n'
+    printf '  1. Reboot and enter UEFI/BIOS setup (HP EliteBook: F10).\n'
+    printf '  2. Turn Secure Boot ON, save changes, and boot into Eon OS.\n'
+    printf '  3. Open Settings -> System to confirm status shows Active.\n'
+}
+
+cmd_sync() {
+    if_enabled=0
+    req_kver=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --if-enabled) if_enabled=1 ;;
+            --kver)
+                [ $# -ge 2 ] || die "--kver requires a version"
+                req_kver="$2"
+                shift
+                ;;
+            --pause) PAUSE_END=1 ;;
+            -h|--help) usage; exit 0 ;;
+            *) die "Unknown option for sync: $1" ;;
+        esac
+        shift
+    done
+
+    load_state
+    if [ "$if_enabled" -eq 1 ] && [ "$EON_SB_ENABLED" != "1" ]; then
+        exit 0
+    fi
+
+    ensure_tools
+    build_and_sign_all "$req_kver"
+
+    EON_SB_ENABLED=1
+    EON_SB_UKI_KVER="$SIGNED_KVER"
+    EON_SB_LAST_SIGNED="$SIGNED_AT"
+    save_state
+    log "Re-signed Eon OS UKIs and Limine bootloader (kernel ${SIGNED_KVER})."
+}
+
+cmd_verify() {
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --pause) PAUSE_END=1 ;;
+            -h|--help) usage; exit 0 ;;
+            *) die "Unknown option for verify: $1" ;;
+        esac
+        shift
+    done
+
+    [ -f "$SBCTL_DB_CERT" ] || die "Signing certificate not found: ${SBCTL_DB_CERT}"
+    failed=0
+    for p in \
+        "${BOOT_DIR}/EFI/eon/eon-os.efi" \
+        "${BOOT_DIR}/EFI/eon/eon-os-recovery.efi" \
+        "${BOOT_DIR}/EFI/BOOT/BOOTX64.EFI" \
+        "${BOOT_DIR}/EFI/eon/BOOTX64.EFI"; do
+        if [ ! -f "$p" ]; then
+            warn "Missing EFI image: $p"
+            failed=1
+            continue
+        fi
+        if sbverify --cert "$SBCTL_DB_CERT" "$p" >/dev/null 2>&1; then
+            log "OK: $p"
+        else
+            warn "INVALID SIGNATURE: $p"
+            failed=1
+        fi
+    done
+    [ "$failed" -eq 0 ] || exit 1
+    log "All Eon OS EFI images passed signature verification."
+}
+
+cmd_disable() {
+    reset_keys=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --reset-keys) reset_keys=1 ;;
+            --pause) PAUSE_END=1 ;;
+            -h|--help) usage; exit 0 ;;
+            *) die "Unknown option for disable: $1" ;;
+        esac
+        shift
+    done
+
+    load_state
+    mkdir -p "${BOOT_DIR}/limine" "${BOOT_DIR}/EFI/BOOT" "${BOOT_DIR}/EFI/eon"
+    backup_conf="${STATE_DIR}/limine.conf.linux-backup"
+
+    if [ -f "$backup_conf" ]; then
+        cp -f "$backup_conf" "${BOOT_DIR}/limine/limine.conf.new"
+        chmod 0644 "${BOOT_DIR}/limine/limine.conf.new"
+        mv -f "${BOOT_DIR}/limine/limine.conf.new" "${BOOT_DIR}/limine/limine.conf"
+        log "Restored original protocol: linux Limine config."
+    else
+        resolve_cmdlines
+        normal_cmd="$(cat "${STATE_DIR}/cmdline-normal")"
+        recovery_cmd="$(cat "${STATE_DIR}/cmdline-recovery")"
+        cat > "${BOOT_DIR}/limine/limine.conf.new" <<EOF
+timeout: 0
+quiet: yes
+
+/Eon OS
+    protocol: linux
+    path: boot():/vmlinuz-lts
+    module_path: boot():/initramfs-lts
+    cmdline: ${normal_cmd}
+
+/Eon OS (Verbose Recovery)
+    protocol: linux
+    path: boot():/vmlinuz-lts
+    module_path: boot():/initramfs-lts
+    cmdline: ${recovery_cmd}
+EOF
+        chmod 0644 "${BOOT_DIR}/limine/limine.conf.new"
+        mv -f "${BOOT_DIR}/limine/limine.conf.new" "${BOOT_DIR}/limine/limine.conf"
+        log "Regenerated protocol: linux Limine config."
+    fi
+
+    if [ -f "$LIMINE_EFI_SRC" ]; then
+        for dst in "${BOOT_DIR}/EFI/BOOT/BOOTX64.EFI" "${BOOT_DIR}/EFI/eon/BOOTX64.EFI"; do
+            cp -f "$LIMINE_EFI_SRC" "${dst}.new"
+            chmod 0644 "${dst}.new"
+            mv -f "${dst}.new" "$dst"
+        done
+    fi
+
+    rm -f "${BOOT_DIR}/EFI/eon/eon-os.efi" "${BOOT_DIR}/EFI/eon/eon-os-recovery.efi"
+
+    if [ "$reset_keys" -eq 1 ] && [ "$DRY_ENROLL" != "1" ] && command -v sbctl >/dev/null 2>&1; then
+        log "Resetting UEFI Secure Boot keys via sbctl reset..."
+        sbctl reset || warn "sbctl reset failed; you can clear keys manually in UEFI setup."
+        EON_SB_KEYS_ENROLLED=0
+    fi
+
+    EON_SB_ENABLED=0
+    save_state
+    sync || true
+
+    log "Secure Boot UKI mode disabled and standard Limine boot restored."
+    if [ -d "$EFI_DIR" ] && [ "$(read_efivar_flag SecureBoot)" = "1" ]; then
+        warn "UEFI Secure Boot is still ON in firmware — disable it in BIOS/UEFI before rebooting!"
+    fi
+}
+
+[ $# -ge 1 ] || { print_status 0; exit 0; }
+SUBCMD="$1"
+shift
+
+case "$SUBCMD" in
+    status)
+        kv=0
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                --kv) kv=1 ;;
+                -h|--help) usage; exit 0 ;;
+                *) die "Unknown option for status: $1" ;;
+            esac
+            shift
+        done
+        print_status "$kv"
+        ;;
+    enable)
+        maybe_elevate enable "$@"
+        cmd_enable "$@"
+        ;;
+    sync)
+        maybe_elevate sync "$@"
+        cmd_sync "$@"
+        ;;
+    verify)
+        maybe_elevate verify "$@"
+        cmd_verify "$@"
+        ;;
+    disable)
+        maybe_elevate disable "$@"
+        cmd_disable "$@"
+        ;;
+    -h|--help|help)
+        usage
+        ;;
+    *)
+        die "Unknown command: ${SUBCMD} (run 'eon-secureboot --help')"
+        ;;
+esac

@@ -500,6 +500,15 @@ sync_system_files_from_repo() {
         chmod 0755 /usr/bin/eon-update.new
         mv -f /usr/bin/eon-update.new /usr/bin/eon-update
     fi
+    if [ -f "${src}/scripts/eon-secureboot" ]; then
+        cp -f "${src}/scripts/eon-secureboot" /usr/bin/eon-secureboot.new
+        chmod 0755 /usr/bin/eon-secureboot.new
+        mv -f /usr/bin/eon-secureboot.new /usr/bin/eon-secureboot
+    fi
+    if [ -f "${src}/scripts/90-eon-secureboot.hook" ]; then
+        mkdir -p /etc/kernel-hooks.d
+        install -m 0755 "${src}/scripts/90-eon-secureboot.hook" /etc/kernel-hooks.d/90-eon-secureboot.hook
+    fi
     [ -f "${src}/scripts/org.eonos.Update.desktop" ] && install -m 0644 "${src}/scripts/org.eonos.Update.desktop" /usr/share/applications/org.eonos.Update.desktop
 
     for d in "${src}/applets/desktop"/*.desktop; do
@@ -1026,6 +1035,15 @@ sync_eon_shell_base_from_os_repo() {
         chmod 0755 /usr/bin/eon-update.new
         mv -f /usr/bin/eon-update.new /usr/bin/eon-update
     fi
+    if [ -f "${src}/scripts/eon-secureboot" ]; then
+        cp -f "${src}/scripts/eon-secureboot" /usr/bin/eon-secureboot.new
+        chmod 0755 /usr/bin/eon-secureboot.new
+        mv -f /usr/bin/eon-secureboot.new /usr/bin/eon-secureboot
+    fi
+    if [ -f "${src}/scripts/90-eon-secureboot.hook" ]; then
+        mkdir -p /etc/kernel-hooks.d
+        install -m 0755 "${src}/scripts/90-eon-secureboot.hook" /etc/kernel-hooks.d/90-eon-secureboot.hook
+    fi
     if [ -d "${src}/wallpapers" ]; then
         mkdir -p /usr/share/backgrounds/eon
         cp -af "${src}/wallpapers/." /usr/share/backgrounds/eon/
@@ -1401,7 +1419,7 @@ run_eon_shell_update() {
 
     # 2. Sync base EONos repo (updater self-update, wallpapers, services, OTA timers)
     if r_os="$(fetch_repo_sha "$REPO_SLUG")"; then
-        if [ "$FORCE" -eq 1 ] || [ "$r_os" != "$EON_REPO_SHA" ]; then
+        if [ "$FORCE" -eq 1 ] || [ "$r_os" != "$EON_REPO_SHA" ] || [ ! -x /usr/bin/eon-secureboot ] || [ ! -x /etc/kernel-hooks.d/90-eon-secureboot.hook ]; then
             log "Syncing EON OS base scripts (${r_os})..."
             if curl -fsSL --connect-timeout 8 --max-time 120 "https://codeload.github.com/${REPO_SLUG}/tar.gz/${r_os}" -o "${WORK_DIR}/os.tar.gz"; then
                 mkdir -p "${WORK_DIR}/os-src"
@@ -1500,18 +1518,21 @@ run_eon_shell_update() {
             sed -i 's/^labwc$/labwc~0.20.3/' /etc/apk/world
         fi
         kmods_before="$(ls -1 /lib/modules 2>/dev/null | sort | tr '\n' ' ' || true)"
+        limine_before="$(sha256sum /usr/share/limine/BOOTX64.EFI /usr/lib/systemd/boot/efi/linuxx64.efi.stub 2>/dev/null || true)"
         log "Checking Alpine apk updates..."
         if apk update >/dev/null 2>&1; then
             apk_sim="$(apk upgrade --simulate --available 2>/dev/null || true)"
             if printf '%s\n' "$apk_sim" | grep -qE 'Upgrading|Installing|Replacing'; then
                 log "Upgrading Alpine system packages..."
-                apk upgrade --available
+                EON_UPDATE_RUNNING=1 apk upgrade --available
                 # Ensure stock apk `labwc` package never overwrites our patched `eon-frame` symlink.
                 if [ -x /usr/bin/eon-frame ]; then
                     ln -sfn eon-frame /usr/bin/labwc
                 fi
                 UPDATED_ITEMS="${UPDATED_ITEMS} apk-packages"
                 kmods_after="$(ls -1 /lib/modules 2>/dev/null | sort | tr '\n' ' ' || true)"
+                limine_after="$(sha256sum /usr/share/limine/BOOTX64.EFI /usr/lib/systemd/boot/efi/linuxx64.efi.stub 2>/dev/null || true)"
+                sb_need_sync=0
                 if [ "$kmods_before" != "$kmods_after" ] && [ -x /usr/share/mkinitfs/initramfs-eon-disk ]; then
                     latest_kver="$(ls -1t /lib/modules 2>/dev/null | head -n 1 || true)"
                     if [ -n "$latest_kver" ]; then
@@ -1521,8 +1542,15 @@ run_eon_shell_update() {
                             -i /usr/share/mkinitfs/initramfs-eon-disk \
                             -o /boot/initramfs-lts \
                             "$latest_kver"
+                        sb_need_sync=1
                         NEED_REBOOT=1
                     fi
+                fi
+                if [ "$limine_before" != "$limine_after" ]; then
+                    sb_need_sync=1
+                fi
+                if [ "$sb_need_sync" -eq 1 ] && [ -x /usr/bin/eon-secureboot ]; then
+                    /usr/bin/eon-secureboot sync --if-enabled || log "WARNING: Secure Boot re-sign failed — run 'eon-secureboot sync' before rebooting."
                 fi
             else
                 log "Alpine packages are up to date."
@@ -1778,14 +1806,17 @@ fi
 # 3. Alpine Linux apk system package upgrade (only in interactive mode or when online)
 if [ "$SKIP_APK" -eq 0 ] && command -v apk >/dev/null 2>&1; then
     kmods_before="$(ls -1 /lib/modules 2>/dev/null | sort | tr '\n' ' ' || true)"
+    limine_before="$(sha256sum /usr/share/limine/BOOTX64.EFI /usr/lib/systemd/boot/efi/linuxx64.efi.stub 2>/dev/null || true)"
     log "Checking Alpine apk updates..."
     if apk update >/dev/null 2>&1; then
         apk_sim="$(apk upgrade --simulate --available 2>/dev/null || true)"
         if printf '%s\n' "$apk_sim" | grep -qE 'Upgrading|Installing|Replacing'; then
             log "Upgrading Alpine system packages..."
-            apk upgrade --available
+            EON_UPDATE_RUNNING=1 apk upgrade --available
             UPDATED_ITEMS="${UPDATED_ITEMS} apk-packages"
             kmods_after="$(ls -1 /lib/modules 2>/dev/null | sort | tr '\n' ' ' || true)"
+            limine_after="$(sha256sum /usr/share/limine/BOOTX64.EFI /usr/lib/systemd/boot/efi/linuxx64.efi.stub 2>/dev/null || true)"
+            sb_need_sync=0
             if [ "$kmods_before" != "$kmods_after" ] && [ -x /usr/share/mkinitfs/initramfs-eon-disk ]; then
                 latest_kver="$(ls -1t /lib/modules 2>/dev/null | head -n 1 || true)"
                 if [ -n "$latest_kver" ]; then
@@ -1795,8 +1826,15 @@ if [ "$SKIP_APK" -eq 0 ] && command -v apk >/dev/null 2>&1; then
                         -i /usr/share/mkinitfs/initramfs-eon-disk \
                         -o /boot/initramfs-lts \
                         "$latest_kver"
+                    sb_need_sync=1
                     NEED_REBOOT=1
                 fi
+            fi
+            if [ "$limine_before" != "$limine_after" ]; then
+                sb_need_sync=1
+            fi
+            if [ "$sb_need_sync" -eq 1 ] && [ -x /usr/bin/eon-secureboot ]; then
+                /usr/bin/eon-secureboot sync --if-enabled || log "WARNING: Secure Boot re-sign failed — run 'eon-secureboot sync' before rebooting."
             fi
         else
             log "Alpine packages are up to date."
