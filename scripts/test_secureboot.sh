@@ -109,6 +109,23 @@ assert_eq "status_need_setup_mode" "need_setup_mode" "$(get_kv "$out" STATE)"
 write_efivar SetupMode 1
 out="$(sh "$SB" status --kv)"
 assert_eq "status_setup_mode" "setup_mode" "$(get_kv "$out" STATE)"
+assert_eq "can_reboot_uefi_absent" "0" "$(get_kv "$out" CAN_REBOOT_UEFI)"
+
+python3 -c '
+import sys
+with open(sys.argv[1], "wb") as f:
+    f.write(b"\x06\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00")
+' "${EFIVARS}/OsIndicationsSupported-${SB_GUID}"
+out="$(sh "$SB" status --kv)"
+assert_eq "can_reboot_uefi_present" "1" "$(get_kv "$out" CAN_REBOOT_UEFI)"
+
+sh "$SB" reboot-uefi
+python3 -c '
+import sys
+data = open(sys.argv[1], "rb").read()
+assert data == b"\x07\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00", f"unexpected bytes: {data!r}"
+print("PASS [reboot_uefi_payload]: 12 bytes OK")
+' "${EFIVARS}/OsIndications-${SB_GUID}"
 
 # 2. Enable (dry enroll) with real efi-mkuki + limine enroll-config + sbctl + sbverify.
 sh "$SB" enable --kver "$KVER"

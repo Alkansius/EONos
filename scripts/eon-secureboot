@@ -59,6 +59,7 @@ Commands:
   enable [options]                  Create keys (if needed), build & sign UKIs, enroll config & keys
   sync [--if-enabled] [--kver VER]  Rebuild, enroll Limine config hash, and re-sign UKIs + Limine
   verify                            Verify signatures on all installed Eon OS EFI images
+  reboot-uefi                       Set UEFI OsIndications and reboot straight into BIOS/UEFI setup
   disable [--reset-keys]            Restore standard unsigned Limine protocol: linux boot
 
 Options for enable:
@@ -97,6 +98,22 @@ read_efivar_flag() {
     case "$val" in
         1) printf '1' ;;
         *) printf '0' ;;
+    esac
+}
+
+can_reboot_uefi() {
+    f="${EFI_DIR}/efivars/OsIndicationsSupported-${SB_GUID}"
+    [ -r "$f" ] || { printf '0'; return 0; }
+    val="$(od -An -t u1 -j 4 -N 1 "$f" 2>/dev/null | tr -d '[:space:]' || true)"
+    case "$val" in
+        ''|*[!0-9]*) printf '0' ;;
+        *)
+            if [ $((val & 1)) -eq 1 ]; then
+                printf '1'
+            else
+                printf '0'
+            fi
+            ;;
     esac
 }
 
@@ -150,9 +167,11 @@ compute_status() {
     is_installed_system && INSTALLED=1
     SECURE_BOOT=0
     SETUP_MODE=0
+    CAN_REBOOT_UEFI=0
     if [ "$UEFI" -eq 1 ]; then
         SECURE_BOOT="$(read_efivar_flag SecureBoot)"
         SETUP_MODE="$(read_efivar_flag SetupMode)"
+        CAN_REBOOT_UEFI="$(can_reboot_uefi)"
     fi
     load_state
     CONFIGURED=0
@@ -189,6 +208,7 @@ SETUP_MODE=${SETUP_MODE}
 CONFIGURED=${CONFIGURED}
 KEYS_ENROLLED=${KEYS_ENROLLED}
 TOOLS_READY=${TOOLS_READY}
+CAN_REBOOT_UEFI=${CAN_REBOOT_UEFI}
 UKI_KVER=${EON_SB_UKI_KVER}
 LAST_SIGNED=${EON_SB_LAST_SIGNED}
 EOF
@@ -204,6 +224,7 @@ EOF
     printf '  UKI Configured: %s\n' "$([ "$CONFIGURED" -eq 1 ] && echo yes || echo no)"
     printf '  Keys Enrolled : %s\n' "$([ "$KEYS_ENROLLED" -eq 1 ] && echo yes || echo no)"
     printf '  Tools Ready   : %s\n' "$([ "$TOOLS_READY" -eq 1 ] && echo yes || echo no)"
+    printf '  Reboot to UEFI: %s\n' "$([ "$CAN_REBOOT_UEFI" -eq 1 ] && echo yes || echo no)"
     [ -n "$EON_SB_UKI_KVER" ] && printf '  Signed Kernel : %s\n' "$EON_SB_UKI_KVER"
     [ -n "$EON_SB_LAST_SIGNED" ] && printf '  Last Signed   : %s\n' "$EON_SB_LAST_SIGNED"
     return 0
@@ -225,7 +246,8 @@ ensure_tools() {
         return 0
     fi
     if command -v apk >/dev/null 2>&1; then
-        log "Installing Secure Boot packages (sbctl, efi-mkuki, systemd-efistub, sbsigntool, kernel-hooks)..."
+        log "Refreshing Alpine package index and installing Secure Boot tools..."
+        apk update -q 2>/dev/null || true
         apk add --no-cache sbctl efi-mkuki systemd-efistub sbsigntool kernel-hooks
     fi
     [ "$(tools_ready)" = "1" ] || die "Required Secure Boot tools are missing (sbctl, efi-mkuki, systemd-efistub, sbverify, limine, python3)."
@@ -561,17 +583,32 @@ cmd_enable() {
     [ "$include_fw" -eq 1 ] && enroll_args="${enroll_args} --firmware-builtin=db,KEK"
     [ "$ignore_imm" -eq 1 ] && enroll_args="${enroll_args} --ignore-immutable"
 
+    enroll_ok=0
     log "Enrolling Secure Boot keys via sbctl enroll-keys${enroll_args}..."
     # shellcheck disable=SC2086
-    if ! sbctl enroll-keys $enroll_args; then
+    if sbctl enroll-keys $enroll_args; then
+        enroll_ok=1
+    elif [ "$ignore_imm" -eq 0 ]; then
+        warn "Initial enrollment failed; retrying automatically with --ignore-immutable..."
+        # shellcheck disable=SC2086
+        if sbctl enroll-keys $enroll_args --ignore-immutable; then
+            enroll_ok=1
+        fi
+    fi
+
+    if [ "$enroll_ok" -eq 0 ] && [ "$include_fw" -eq 0 ]; then
+        warn "Retrying automatically with vendor keys (--firmware-builtin=db,KEK --ignore-immutable)..."
+        # shellcheck disable=SC2086
+        if sbctl enroll-keys $enroll_args --firmware-builtin=db,KEK --ignore-immutable; then
+            enroll_ok=1
+        fi
+    fi
+
+    if [ "$enroll_ok" -ne 1 ]; then
         EON_SB_KEYS_ENROLLED=0
         save_state
         printf '\n' >&2
-        warn "Key enrollment failed."
-        warn "On HP/OEM firmware with locked efivars, retry with:"
-        warn "  eon-secureboot enable --ignore-immutable"
-        warn "If option ROMs need vendor keys, retry with:"
-        warn "  eon-secureboot enable --firmware-builtin"
+        warn "Key enrollment failed after automatic HP/OEM fallbacks."
         exit 1
     fi
 
@@ -650,6 +687,44 @@ cmd_verify() {
     done
     [ "$failed" -eq 0 ] || exit 1
     log "All Eon OS EFI images passed signature verification."
+}
+
+cmd_reboot_uefi() {
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --pause) PAUSE_END=1 ;;
+            -h|--help) usage; exit 0 ;;
+            *) die "Unknown option for reboot-uefi: $1" ;;
+        esac
+        shift
+    done
+
+    compute_status
+    [ "$UEFI" -eq 1 ] || die "Legacy BIOS mode detected — no UEFI firmware setup available."
+    [ "$CAN_REBOOT_UEFI" -eq 1 ] || die "Firmware does not advertise OsIndications reboot-to-firmware support."
+
+    os_ind="${EFI_DIR}/efivars/OsIndications-${SB_GUID}"
+    if [ "$DRY_ENROLL" != "1" ] && command -v chattr >/dev/null 2>&1 && [ -e "$os_ind" ]; then
+        chattr -i "$os_ind" 2>/dev/null || true
+    fi
+
+    python3 -c '
+import sys
+with open(sys.argv[1], "wb") as f:
+    f.write(b"\x07\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00")
+' "$os_ind" || die "Failed to write UEFI OsIndications variable."
+
+    log "Scheduled next boot directly into UEFI/BIOS setup."
+    if [ "$DRY_ENROLL" = "1" ]; then
+        log "DRY_ENROLL=1: skipping reboot."
+        return 0
+    fi
+    sync || true
+    if command -v reboot >/dev/null 2>&1; then
+        reboot
+    else
+        die "reboot command not found — please reboot manually."
+    fi
 }
 
 cmd_disable() {
@@ -753,6 +828,10 @@ case "$SUBCMD" in
     verify)
         maybe_elevate verify "$@"
         cmd_verify "$@"
+        ;;
+    reboot-uefi)
+        maybe_elevate reboot-uefi "$@"
+        cmd_reboot_uefi "$@"
         ;;
     disable)
         maybe_elevate disable "$@"

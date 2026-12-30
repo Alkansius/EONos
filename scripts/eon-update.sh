@@ -1403,7 +1403,11 @@ run_eon_shell_update() {
         printf 'EON OS edition            : EON Shell (EON OS 3.0 "Cyan")\n'
         printf 'Installed EONos commit    : %s\n' "${EON_REPO_SHA:-none}"
         if r_os="$(fetch_repo_sha "$REPO_SLUG")"; then
-            printf 'GitHub EONos commit       : %s (%s)\n' "$r_os" "$([ "$r_os" != "$EON_REPO_SHA" ] && echo 'UPDATE AVAILABLE' || echo 'up to date')"
+            os_status="up to date"
+            if [ "$r_os" != "$EON_REPO_SHA" ] || [ ! -x /usr/bin/eon-secureboot ] || [ ! -x /etc/kernel-hooks.d/90-eon-secureboot.hook ]; then
+                os_status="UPDATE AVAILABLE"
+            fi
+            printf 'GitHub EONos commit       : %s (%s)\n' "$r_os" "$os_status"
         else
             printf 'GitHub EONos commit       : unreachable (offline)\n'
         fi
@@ -1459,6 +1463,7 @@ run_eon_shell_update() {
     if r_os="$(fetch_repo_sha "$REPO_SLUG")"; then
         if [ "$FORCE" -eq 1 ] || [ "$r_os" != "$EON_REPO_SHA" ] || [ ! -x /usr/bin/eon-secureboot ] || [ ! -x /etc/kernel-hooks.d/90-eon-secureboot.hook ]; then
             log "Syncing EON OS base scripts (${r_os})..."
+            updater_before="$(sha256sum /usr/bin/eon-update 2>/dev/null || true)"
             if curl -fsSL --connect-timeout 8 --max-time 120 "https://codeload.github.com/${REPO_SLUG}/tar.gz/${r_os}" -o "${WORK_DIR}/os.tar.gz"; then
                 mkdir -p "${WORK_DIR}/os-src"
                 tar -xzf "${WORK_DIR}/os.tar.gz" -C "${WORK_DIR}/os-src" --strip-components=1
@@ -1466,6 +1471,24 @@ run_eon_shell_update() {
                 EON_REPO_SHA="$r_os"
                 UPDATED_ITEMS="${UPDATED_ITEMS} base-scripts"
                 save_state
+                updater_after="$(sha256sum /usr/bin/eon-update 2>/dev/null || true)"
+                if [ "$updater_before" != "$updater_after" ] && [ "${EON_UPDATE_REEXEC:-0}" != "1" ] && [ -x /usr/bin/eon-update ]; then
+                    log "Reloading updated eon-update immediately..."
+                    rm -rf "$WORK_DIR"
+                    exec 9>&-
+                    set --
+                    [ "$AUTO_MODE" -eq 1 ] && set -- "$@" --auto
+                    [ "$SKIP_APK" -eq 1 ] && set -- "$@" --no-apk
+                    [ "$SKIP_FLATPAK" -eq 1 ] && set -- "$@" --no-flatpak
+                    [ "$SKIP_APPLETS" -eq 1 ] && set -- "$@" --no-applets
+                    [ "$SKIP_COMP" -eq 1 ] && set -- "$@" --no-compositor
+                    [ "$BUILD_COMP" -eq 1 ] && set -- "$@" --build-compositor
+                    [ "$NO_RESTART" -eq 1 ] && set -- "$@" --no-restart
+                    [ "$PAUSE_END" -eq 1 ] && set -- "$@" --pause
+                    [ "$FORCE" -eq 1 ] && set -- "$@" --force
+                    [ -n "$APPLETS_FROM_DIR" ] && set -- "$@" --applets-from-dir "$APPLETS_FROM_DIR"
+                    EON_UPDATE_REEXEC=1 exec /usr/bin/eon-update "$@"
+                fi
             fi
         fi
     fi
