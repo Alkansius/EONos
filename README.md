@@ -23,7 +23,7 @@ Modular, lightweight Linux operating system built on **Alpine Linux 3.25** (`mus
 - `scripts/02-edition-eon-de.sh` — **EON OS 3.0 "Cyan"** desktop layer (**EON Shell** + **EON Frame** + `eon-settings` + `eon-phone` + `eon-connect` + `eon-music`)
 - `scripts/02-edition-cosmic.sh` — Optional **Eon COSMIC** desktop layer (`cosmic-session`, `cosmic-greeter`, `cosmic-store`, unbranded COSMIC apps)
 - `scripts/eon-secureboot` & `scripts/90-eon-secureboot.hook` — Custom-key UEFI Secure Boot manager (UKI + Limine `enroll-config` + direct UEFI NVRAM entry) and Alpine `kernel-hooks` auto re-sign trigger
-- `scripts/03-build-iso.sh` — Custom SquashFS + OverlayFS `initramfs` and hybrid BIOS/UEFI ISO packaging via `xorriso` + Limine (`out/EON OS 3.0 Cyan.iso`)
+- `scripts/03-build-iso.sh` — Custom SquashFS + OverlayFS `initramfs` and hybrid BIOS/UEFI ISO packaging via `xorriso` + Limine (`out/EON-OS-3.0-Cyan.iso`)
 - `applets/` — Custom Rust/libcosmic panel widgets (`eon-applet-hub` 3-zone telemetry ring & Control Center, `eon-applet-drawer` 4-column launcher)
 - `config/cosmic/` — Declarative RON configuration presets for Eon COSMIC panel, theme, input, window hints/buttons, and shortcuts
 - `installer/` — Native GTK4 + Libadwaita disk installer (`eon-installer` & `eon-install-backend`)
@@ -41,7 +41,7 @@ sudo apt install -y squashfs-tools xorriso
 Place `alpine-minirootfs-3.25.0-x86_64.tar.gz` in the repository root and run:
 
 ```bash
-# EON OS 3.0 "Cyan" (EON Shell) -> out/EON OS 3.0 Cyan.iso
+# EON OS 3.0 "Cyan" (EON Shell) -> out/EON-OS-3.0-Cyan.iso
 sudo ./scripts/build.sh --edition=eon-de --clean
 ```
 
@@ -55,12 +55,12 @@ Useful flags:
 ```bash
 # BIOS
 qemu-system-x86_64 -enable-kvm -m 4096 -smp 4 -vga virtio -display gtk,gl=on \
-  -cdrom "out/EON OS 3.0 Cyan.iso" -boot d
+  -cdrom out/EON-OS-3.0-Cyan.iso -boot d
 
 # UEFI
 qemu-system-x86_64 -enable-kvm -m 4096 -smp 4 -bios /usr/share/ovmf/OVMF.fd \
   -vga virtio -display gtk,gl=on \
-  -cdrom "out/EON OS 3.0 Cyan.iso" -boot d
+  -cdrom out/EON-OS-3.0-Cyan.iso -boot d
 ```
 
 Default Live credentials: user `eon` (password `eon`, `doas` enabled) and recovery `root` (password `eon`).

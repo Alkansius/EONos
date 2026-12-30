@@ -13,7 +13,7 @@ require_root "$@"
 if [ "$EDITION" = "cosmic" ]; then
     ISO_OUT="${OUT_DIR}/eon-os.iso"
 elif [ "$EDITION" = "eon-de" ]; then
-    ISO_OUT="${OUT_DIR}/EON OS 3.0 Cyan.iso"
+    ISO_OUT="${OUT_DIR}/EON-OS-3.0-Cyan.iso"
 else
     ISO_OUT="${OUT_DIR}/eon-os-${EDITION}.iso"
 fi
@@ -222,8 +222,8 @@ rm -rf "$ISO_STAGE"
 mkdir -p "${ISO_STAGE}/boot/limine" "${ISO_STAGE}/EFI/BOOT" "${ISO_STAGE}/live" "$OUT_DIR"
 
 mksquashfs "$ROOTFS" "${ISO_STAGE}/live/rootfs.squashfs" \
-    -comp zstd -Xcompression-level 15 -b 1M -noappend \
-    -wildcards -e "proc/*" "sys/*" "dev/*" "run/*" "tmp/*" "var/cache/apk/*"
+    -comp zstd -Xcompression-level 19 -b 1M -noappend \
+    -wildcards -e "proc/*" "sys/*" "dev/*" "run/*" "tmp/*" "var/cache/apk/*" "boot/initramfs-lts"
 
 [ -f "${ROOTFS}/boot/vmlinuz-lts" ] || die "Missing kernel image: ${ROOTFS}/boot/vmlinuz-lts"
 [ -f "${ROOTFS}/boot/initramfs-lts" ] || die "Missing initramfs image: ${ROOTFS}/boot/initramfs-lts"
