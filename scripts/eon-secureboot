@@ -94,7 +94,8 @@ read_efivar_flag() {
     name="$1"
     f="${EFI_DIR}/efivars/${name}-${SB_GUID}"
     [ -r "$f" ] || { printf '0'; return 0; }
-    val="$(od -An -t u1 -j 4 -N 1 "$f" 2>/dev/null | tr -d '[:space:]' || true)"
+    # Linux efivarfs files do not support lseek(); stream sequentially via cat before od -j 4.
+    val="$(cat "$f" 2>/dev/null | od -An -t u1 -j 4 -N 1 2>/dev/null | tr -d '[:space:]' || true)"
     case "$val" in
         1) printf '1' ;;
         *) printf '0' ;;
@@ -104,7 +105,8 @@ read_efivar_flag() {
 can_reboot_uefi() {
     f="${EFI_DIR}/efivars/OsIndicationsSupported-${SB_GUID}"
     [ -r "$f" ] || { printf '0'; return 0; }
-    val="$(od -An -t u1 -j 4 -N 1 "$f" 2>/dev/null | tr -d '[:space:]' || true)"
+    # Linux efivarfs files do not support lseek(); stream sequentially via cat before od -j 4.
+    val="$(cat "$f" 2>/dev/null | od -An -t u1 -j 4 -N 1 2>/dev/null | tr -d '[:space:]' || true)"
     case "$val" in
         ''|*[!0-9]*) printf '0' ;;
         *)
