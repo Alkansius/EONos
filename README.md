@@ -65,6 +65,24 @@ qemu-system-x86_64 -enable-kvm -m 4096 -smp 4 -bios /usr/share/ovmf/OVMF.fd \
 
 Default Live credentials: user `eon` (password `eon`, `doas` enabled) and recovery `root` (password `eon`).
 
+## Multi-Tier Security Architecture
+
+EON OS 3.0 "Cyan" uses a layered trust model where each tier closes a distinct attack vector — from downloading the ISO to everyday app usage:
+
+1. **Tier 1 — Supply-Chain Verification (GPG Release Signatures):**
+   Every ISO release ships with `SHA256SUMS`, `SHA256SUMS.asc`, and the public key `eon-os-release.asc` (`44112BC76C978871`). Verifying the GPG signature before flashing ensures the image is authentic and prevents forged or compromised forks.
+2. **Tier 2 — Machine-Local UEFI Secure Boot (`sbctl` + UKI + Limine):**
+   Instead of sharing a single distributor signing key or third-party Microsoft shim (where one leaked key affects every user), EON OS generates a **unique cryptographic keypair locally on each user's PC**. `eon-secureboot` bundles and signs local Unified Kernel Images (`efi-mkuki` + `systemd-efistub` with `linux-lts`, machine-specific `initramfs`, and root cmdline), enrolls the `limine.conf` BLAKE2b checksum into `BOOTX64.EFI`, registers a direct UEFI NVRAM entry (`Eon OS (Secure Boot)`), and automatically re-signs on every kernel update via `/etc/kernel-hooks.d/90-eon-secureboot.hook` and `eon-update`.
+   - **Enabling Secure Boot on Any PC:**
+     1. Temporarily disable Secure Boot in BIOS to boot the Live USB and install EON OS (independent Live ISOs are not Microsoft-signed).
+     2. Enter UEFI/BIOS setup, disable vendor key-lock protection if present (e.g. HP Sure Start Secure Boot Keys Protection), and clear Secure Boot keys to enter **Setup Mode**.
+     3. Boot EON OS and open **Settings → System → Secure Boot → Enable Secure Boot** (or run `eon-secureboot enable`) to generate unique local keys, sign UKI + Limine, and enroll keys into UEFI NVRAM.
+     4. Reboot into UEFI/BIOS and turn **Secure Boot ON**.
+3. **Tier 3 — Firmware Perimeter (BIOS Administrator Password):**
+   After activating Secure Boot, set a BIOS Administrator Password in UEFI setup to prevent physical tampering, clearing keys, or booting unauthorized USB media.
+4. **Tier 4 — Application Isolation (Flatpak Sandbox):**
+   Everyday desktop applications run inside Bubblewrap containers with XDG Portals, keeping the minimal Alpine Linux (`musl`) base untouched.
+
 ## Verifying ISO Integrity and Signature
 
 Each **Eon OS** release includes `SHA256SUMS`, `SHA256SUMS.asc` (GPG signature), and the public key `eon-os-release.asc`.

@@ -426,6 +426,85 @@
           <h3 data-i18n="p4_title">Фірмовий Greeter та інсталятор</h3>
           <p data-i18n="p4_desc">GTK4-екран входу й блокування eon-greeter із синхронізацією аватара, іконки Fluent, тихий Limine + Plymouth та інсталятор із 16 мовами й розкладкою ABNT2.</p>
         </article>
+
+        <!-- Feature 06: Multi-Tier Security Architecture -->
+        <article class="bento-tile tile-feature tile-security-arch span-12" id="security">
+          <div class="tile-top-row">
+            <span class="pillar-num">06</span>
+            <span class="tile-tag">GPG · sbctl · UKI · UEFI</span>
+          </div>
+          <h3 data-i18n="sec_title">Багаторівнева архітектура безпеки</h3>
+          <p class="sec-arch-lead" data-i18n="sec_desc">Кожен рівень закриває окремий вектор загроз — від перевірки автентичності ISO за GPG-ключем автора до унікальних локальних UEFI-ключів на кожному ПК без жодного спільного дистрибутивного секрету.</p>
+
+          <div class="sec-tier-grid" role="list">
+            <div class="sec-tier" role="listitem">
+              <div class="sec-tier-head">
+                <span class="sec-tier-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none">
+                    <path d="M12 3.2 5 6.2v5.4c0 4.5 2.9 8.4 7 9.7 4.1-1.3 7-5.2 7-9.7V6.2l-7-3Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                    <path d="m9.2 12.1 1.9 1.9 3.8-4.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </span>
+                <span class="sec-tier-tag" data-i18n="sec_t1_tag">Рівень 1 · ISO</span>
+              </div>
+              <h4 data-i18n="sec_t1_t">GPG-підпис релізу</h4>
+              <p data-i18n="sec_t1_d">Перевірка SHA256SUMS.asc за публічним ключем розробника до встановлення захищає від підроблених або скомпрометованих форків.</p>
+            </div>
+
+            <div class="sec-tier" role="listitem">
+              <div class="sec-tier-head">
+                <span class="sec-tier-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none">
+                    <circle cx="8.5" cy="12" r="3.5" stroke="currentColor" stroke-width="1.8"/>
+                    <path d="M12 12h8.5M17.5 12v3M20.5 12v2.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                  </svg>
+                </span>
+                <span class="sec-tier-tag" data-i18n="sec_t2_tag">Рівень 2 · UEFI</span>
+              </div>
+              <h4 data-i18n="sec_t2_t">Власні ключі UEFI (sbctl + UKI)</h4>
+              <p data-i18n="sec_t2_d">Кожен ПК генерує власну унікальну пару ключів для локального UKI та Limine — жодного спільного ключа на всіх і автоперепідпис після оновлень ядра.</p>
+            </div>
+
+            <div class="sec-tier" role="listitem">
+              <div class="sec-tier-head">
+                <span class="sec-tier-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none">
+                    <rect x="4.5" y="10.5" width="15" height="9.5" rx="2.2" stroke="currentColor" stroke-width="1.8"/>
+                    <path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                  </svg>
+                </span>
+                <span class="sec-tier-tag" data-i18n="sec_t3_tag">Рівень 3 · BIOS</span>
+              </div>
+              <h4 data-i18n="sec_t3_t">Периметр прошивки BIOS</h4>
+              <p data-i18n="sec_t3_d">Після активації Secure Boot у Налаштуваннях пароль адміністратора BIOS блокує зміну ключів і завантаження непідписаних USB-носіїв.</p>
+            </div>
+
+            <div class="sec-tier" role="listitem">
+              <div class="sec-tier-head">
+                <span class="sec-tier-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none">
+                    <path d="M12 3.5 4 7.8 12 12l8-4.2-8-4.3Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                    <path d="M4 12.2 12 16.5l8-4.3M4 16.5l8 4.2 8-4.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </span>
+                <span class="sec-tier-tag" data-i18n="sec_t4_tag">Рівень 4 · Apps</span>
+              </div>
+              <h4 data-i18n="sec_t4_t">Пісочниця Flatpak</h4>
+              <p data-i18n="sec_t4_d">Щоденні програми ізольовані в контейнерах Bubblewrap із контролем дозволів через XDG Portals, залишаючи базу Alpine чистою.</p>
+            </div>
+          </div>
+
+          <div class="sec-arch-foot">
+            <p class="sec-arch-note" data-i18n="sec_note">Для встановлення з Live USB тимчасово вимкніть Secure Boot, а після інсталяції активуйте власні ключі в «Налаштування → Система → Secure Boot».</p>
+            <a
+              class="btn-ghost"
+              href="https://github.com/Alkansius/EONos#multi-tier-security-architecture"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-i18n="sec_docs_btn"
+            >Документація безпеки ↗</a>
+          </div>
+        </article>
       </div>
     </section>
 
@@ -918,6 +997,10 @@
                 <div class="spec-row">
                   <span class="spec-k" data-i18n="s_boot_k">Завантажувач і OTA</span>
                   <span class="spec-v">Limine · Plymouth · <span style="white-space:nowrap">eon-update</span></span>
+                </div>
+                <div class="spec-row">
+                  <span class="spec-k" data-i18n="s_sec_k">Безпека</span>
+                  <span class="spec-v" data-i18n="s_sec_v">GPG ISO · UEFI Secure Boot (sbctl + UKI) · Flatpak</span>
                 </div>
               </div>
             </div>
