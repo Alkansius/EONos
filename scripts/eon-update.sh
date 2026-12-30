@@ -978,6 +978,25 @@ EOF_ACCOUNTS
 
     # Migrate legacy hourly / network-dispatcher OTA triggers to monthly notification-only checks.
     if is_installed_system; then
+        cat > /etc/os-release <<'EOF_OSREL'
+NAME="EON OS"
+PRETTY_NAME="EON OS 3.0 (Cyan)"
+ID=eon
+ID_LIKE=alpine
+VERSION="3.0 (Cyan)"
+VERSION_ID=3.0
+VERSION_CODENAME=cyan
+VARIANT="Eon COSMIC"
+VARIANT_ID=cosmic
+HOME_URL="https://github.com/Alkansius/EONos"
+LOGO=eon-os-logo
+EOF_OSREL
+        chmod 0644 /etc/os-release
+        cat > /etc/issue <<'EOF_ISSUE'
+EON OS 3.0 "Cyan" (\l)
+
+EOF_ISSUE
+        chmod 0644 /etc/issue
         rm -f /etc/periodic/hourly/eon-ota-sync /etc/NetworkManager/dispatcher.d/90-eon-ota
         mkdir -p /etc/periodic/monthly
         cat > /etc/periodic/monthly/eon-ota-check <<'EOF_CRON'
@@ -1057,6 +1076,25 @@ sync_eon_shell_base_from_os_repo() {
         install -m 0755 "${src}/services/eon-timedated/eon-timedated.initd" /etc/init.d/eon-timedated
     fi
     if is_installed_system; then
+        cat > /etc/os-release <<'EOF_OSREL'
+NAME="EON OS"
+PRETTY_NAME="EON OS 3.0 (Cyan)"
+ID=eon
+ID_LIKE=alpine
+VERSION="3.0 (Cyan)"
+VERSION_ID=3.0
+VERSION_CODENAME=cyan
+VARIANT="EON Shell"
+VARIANT_ID=eon-shell
+HOME_URL="https://github.com/Alkansius/EONos"
+LOGO=eon-os-logo
+EOF_OSREL
+        chmod 0644 /etc/os-release
+        cat > /etc/issue <<'EOF_ISSUE'
+EON OS 3.0 "Cyan" (\l)
+
+EOF_ISSUE
+        chmod 0644 /etc/issue
         rm -f /etc/periodic/hourly/eon-ota-sync /etc/NetworkManager/dispatcher.d/90-eon-ota
         mkdir -p /etc/periodic/monthly
         cat > /etc/periodic/monthly/eon-ota-check <<'EOF_CRON'
@@ -1362,7 +1400,7 @@ reload_eon_shell_sessions() {
 
 run_eon_shell_update() {
     if [ "$CHECK_ONLY" -eq 1 ]; then
-        printf 'EON OS edition            : EON Shell (EON OS-Edge)\n'
+        printf 'EON OS edition            : EON Shell (EON OS 3.0 "Cyan")\n'
         printf 'Installed EONos commit    : %s\n' "${EON_REPO_SHA:-none}"
         if r_os="$(fetch_repo_sha "$REPO_SLUG")"; then
             printf 'GitHub EONos commit       : %s (%s)\n' "$r_os" "$([ "$r_os" != "$EON_REPO_SHA" ] && echo 'UPDATE AVAILABLE' || echo 'up to date')"

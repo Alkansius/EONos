@@ -977,7 +977,7 @@ EOF
 chmod 0644 "${ROOTFS}/etc/inittab"
 
 cat > "${ROOTFS}/etc/issue" <<'EOF'
-Eon OS 1.0 (\l)
+EON OS 3.0 "Cyan" (\l)
 
 EOF
 chmod 0644 "${ROOTFS}/etc/issue"
@@ -1241,11 +1241,13 @@ chroot_exec gtk-update-icon-cache -f -t /usr/share/icons/hicolor
 
 rm -f "${ROOTFS}/etc/os-release"
 cat > "${ROOTFS}/etc/os-release" <<'EOF'
-NAME="Eon OS"
-PRETTY_NAME="Eon OS"
+NAME="EON OS"
+PRETTY_NAME="EON OS 3.0 (Cyan)"
 ID=eon
 ID_LIKE=alpine
-VERSION_ID=1.0
+VERSION="3.0 (Cyan)"
+VERSION_ID=3.0
+VERSION_CODENAME=cyan
 HOME_URL="https://github.com/Alkansius/EONos"
 LOGO=eon-os-logo
 EOF

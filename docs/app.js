@@ -237,7 +237,7 @@
     if (!badge) return;
     const dict = getDict(currentLang);
     badge.textContent = latestReleaseTag
-      ? `EON OS-Edge ${latestReleaseTag} · Alpine 3.25 · EON Shell`
+      ? `EON OS 3.0 "Cyan" (${latestReleaseTag}) · Alpine 3.25 · EON Shell`
       : dict.hero_pill;
   }
 

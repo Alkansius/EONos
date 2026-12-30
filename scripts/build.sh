@@ -170,6 +170,8 @@ if [ "$SKIP_ISO" -eq 0 ]; then
 
     if [ "$EDITION" = "cosmic" ]; then
         ISO_OUT="${OUT_DIR}/eon-os.iso"
+    elif [ "$EDITION" = "eon-de" ]; then
+        ISO_OUT="${OUT_DIR}/EON OS 3.0 Cyan.iso"
     else
         ISO_OUT="${OUT_DIR}/eon-os-${EDITION}.iso"
     fi

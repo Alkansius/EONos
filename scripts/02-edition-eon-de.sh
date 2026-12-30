@@ -451,10 +451,12 @@ done
 rm -f "${ROOTFS}/etc/os-release"
 cat > "${ROOTFS}/etc/os-release" <<'EOF'
 NAME="EON OS"
-PRETTY_NAME="EON OS"
+PRETTY_NAME="EON OS 3.0 (Cyan)"
 ID=eon
 ID_LIKE=alpine
-VERSION_ID=1.0
+VERSION="3.0 (Cyan)"
+VERSION_ID=3.0
+VERSION_CODENAME=cyan
 VARIANT="EON Shell"
 VARIANT_ID=eon-shell
 HOME_URL="https://github.com/Alkansius/EONos"

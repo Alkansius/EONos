@@ -1,6 +1,6 @@
-# Eon OS
+# EON OS 3.0 "Cyan"
 
-Upcoming, modular Linux operating system in active development, built on **Alpine Linux 3.25** (`musl`), **Linux kernel 7.3**, **OpenRC**, **Limine**, **Plymouth**, and **Eon COSMIC** with custom Rust panel applets.
+Modular, lightweight Linux operating system built on **Alpine Linux 3.25** (`musl`), **Linux kernel 7.3**, **OpenRC**, **Limine**, **Plymouth**, and custom **EON Shell** (Rust + GTK4 + EON Frame Wayland compositor), with optional legacy **Eon COSMIC** edition, **EON Connect** (Sailfish OS bridge), **EON Music**, and **UEFI Secure Boot** (`sbctl` + UKI).
 
 - **Website:** <https://alkansius.github.io/EONos/>
 - **System Requirements:** 2GB RAM minimum (4+ GB recommended), x86_64 CPU (Intel/AMD GPU VA-API + Vulkan supported)
@@ -17,11 +17,13 @@ Upcoming, modular Linux operating system in active development, built on **Alpin
 
 ## Repository Structure
 
-- `scripts/build.sh` — Master orchestrator (`--edition=cosmic`, `--clean`, `--skip-iso`, `--iso-only`)
+- `scripts/build.sh` — Master orchestrator (`--edition=eon-de|cosmic`, `--clean`, `--skip-iso`, `--iso-only`)
 - `scripts/lib/common.sh` — Shared chroot, mount, and helper utilities
-- `scripts/01-base-core.sh` — Base Alpine 3.25 system, Kernel 7.3, Mesa/Vulkan/VA-API, OpenRC + `elogind`, `upower` + `power-profiles-daemon`, `udisks2` + `gvfs`, ZRAM (`zstd`), sysctl tuning, `doas`, Limine + Plymouth, NetworkManager, PipeWire, Flatpak (Flathub), OS branding, Fluent + OneUI4 icons, Inter font, `fastfetch`
-- `scripts/02-edition-cosmic.sh` — Minimal **Eon COSMIC** desktop layer (`cosmic-session`, `cosmic-greeter`, `cosmic-store`, unbranded COSMIC apps), silent greeter-to-session handoff, PipeWire session wrapper, Obsidian+Cyan RON presets, custom wallpapers, and Rust applet deployment
-- `scripts/03-build-iso.sh` — Custom SquashFS + OverlayFS `initramfs` and hybrid BIOS/UEFI ISO packaging via `xorriso` + Limine
+- `scripts/01-base-core.sh` — Base Alpine 3.25 system, Kernel 7.3, Mesa/Vulkan/VA-API, OpenRC + `elogind`, `upower` + `power-profiles-daemon`, `udisks2` + `gvfs`, ZRAM (`zstd`), sysctl tuning, `doas`, Limine + Plymouth, Secure Boot tools (`sbctl`, `efi-mkuki`, `systemd-efistub`, `sbsigntool`, `kernel-hooks`), NetworkManager, PipeWire, Flatpak (Flathub), OS branding, Fluent + OneUI4 icons, Inter font, `fastfetch`
+- `scripts/02-edition-eon-de.sh` — **EON OS 3.0 "Cyan"** desktop layer (**EON Shell** + **EON Frame** + `eon-settings` + `eon-phone` + `eon-connect` + `eon-music`)
+- `scripts/02-edition-cosmic.sh` — Optional **Eon COSMIC** desktop layer (`cosmic-session`, `cosmic-greeter`, `cosmic-store`, unbranded COSMIC apps)
+- `scripts/eon-secureboot` & `scripts/90-eon-secureboot.hook` — Custom-key UEFI Secure Boot manager (UKI + Limine `enroll-config` + direct UEFI NVRAM entry) and Alpine `kernel-hooks` auto re-sign trigger
+- `scripts/03-build-iso.sh` — Custom SquashFS + OverlayFS `initramfs` and hybrid BIOS/UEFI ISO packaging via `xorriso` + Limine (`out/EON OS 3.0 Cyan.iso`)
 - `applets/` — Custom Rust/libcosmic panel widgets (`eon-applet-hub` 3-zone telemetry ring & Control Center, `eon-applet-drawer` 4-column launcher)
 - `config/cosmic/` — Declarative RON configuration presets for Eon COSMIC panel, theme, input, window hints/buttons, and shortcuts
 - `installer/` — Native GTK4 + Libadwaita disk installer (`eon-installer` & `eon-install-backend`)
@@ -39,25 +41,26 @@ sudo apt install -y squashfs-tools xorriso
 Place `alpine-minirootfs-3.25.0-x86_64.tar.gz` in the repository root and run:
 
 ```bash
-sudo ./scripts/build.sh --edition=cosmic --clean
+# EON OS 3.0 "Cyan" (EON Shell) -> out/EON OS 3.0 Cyan.iso
+sudo ./scripts/build.sh --edition=eon-de --clean
 ```
 
 Useful flags:
 - `--clean` — Re-extract the Alpine minirootfs archive before building
 - `--skip-iso` — Build the chroot rootfs without packaging the ISO
-- `--iso-only` — Rebuild `initramfs` and `out/eon-os.iso` from the existing `build/rootfs`
+- `--iso-only` — Rebuild `initramfs` and the ISO from the existing `build/rootfs`
 
 ## Testing in QEMU
 
 ```bash
 # BIOS
 qemu-system-x86_64 -enable-kvm -m 4096 -smp 4 -vga virtio -display gtk,gl=on \
-  -cdrom out/eon-os.iso -boot d
+  -cdrom "out/EON OS 3.0 Cyan.iso" -boot d
 
 # UEFI
 qemu-system-x86_64 -enable-kvm -m 4096 -smp 4 -bios /usr/share/ovmf/OVMF.fd \
   -vga virtio -display gtk,gl=on \
-  -cdrom out/eon-os.iso -boot d
+  -cdrom "out/EON OS 3.0 Cyan.iso" -boot d
 ```
 
 Default Live credentials: user `eon` (password `eon`, `doas` enabled) and recovery `root` (password `eon`).

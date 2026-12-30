@@ -58,10 +58,12 @@ export EON_SB_LIMINE_EFI_SRC="/usr/share/limine/BOOTX64.EFI"
 export EON_SB_DRY_ENROLL=1
 
 cat > "$EON_SB_OS_RELEASE" <<'EOF'
-NAME="Eon OS"
-PRETTY_NAME="Eon OS"
+NAME="EON OS"
+PRETTY_NAME="EON OS 3.0 (Cyan)"
 ID=eon
-VERSION_ID=1.0
+VERSION="3.0 (Cyan)"
+VERSION_ID=3.0
+VERSION_CODENAME=cyan
 EOF
 
 ORIG_CONF="${TMP}/orig-limine.conf"
