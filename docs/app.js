@@ -58,7 +58,6 @@
   if (!TRANSLATIONS[currentLang]) currentLang = "en";
 
   let currentTheme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
-  let latestReleaseTag = null;
   let activeLightboxKey = null;
   let lightboxGalleryMode = false;
 
@@ -232,15 +231,6 @@
       : GALLERY_ITEMS.filter((item) => item.type === galFilter);
   }
 
-  function updateReleaseBadge() {
-    const badge = document.getElementById("releaseBadgeText");
-    if (!badge) return;
-    const dict = getDict(currentLang);
-    badge.textContent = latestReleaseTag
-      ? `EON OS 3.0 "Cyan" (${latestReleaseTag}) · Alpine 3.25 · EON Shell`
-      : dict.hero_pill;
-  }
-
   const langSelects = [
     document.getElementById("headerLangSelect"),
     document.getElementById("footerLangSelect"),
@@ -258,8 +248,6 @@
         el.textContent = dict[key];
       }
     });
-
-    updateReleaseBadge();
 
     const fpWikiLink = document.getElementById("flatpakWikiLink");
     if (fpWikiLink && dict.fp_wiki_url) {
@@ -799,13 +787,11 @@
     reveals.forEach((el) => el.classList.add("is-visible"));
   }
 
-  // Fetch latest GitHub release tag & ISO download link dynamically
+  // Fetch latest GitHub release ISO download link dynamically
   fetch("https://api.github.com/repos/Alkansius/EONos/releases/latest")
     .then((r) => (r.ok ? r.json() : null))
     .then((rel) => {
-      if (!rel || !rel.tag_name) return;
-      latestReleaseTag = rel.tag_name;
-      updateReleaseBadge();
+      if (!rel) return;
 
       const isoAsset = Array.isArray(rel.assets)
         ? rel.assets.find((a) => typeof a.name === "string" && a.name.toLowerCase().endsWith(".iso"))
